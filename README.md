@@ -88,7 +88,7 @@ draw-API VISE и работает без ImGui.
 
 ## Установка
 
-1. Скачайте `gta6-checklist-v2.0.0.zip` из [Releases](../../releases) (или `dist/` в репозитории) и распакуйте.
+1. Скачайте [`dist/gta6-checklist-v2.0.0.zip`](dist/gta6-checklist-v2.0.0.zip) и распакуйте.
 2. Запустите **`install.bat`** и укажите папку VODKA (где `vodka.exe`; по умолчанию `D:\Games\vodka`).
    Скрипт скопирует:
    - `plugins\checklist.asi` → `<VODKA>\plugins\`
