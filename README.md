@@ -152,3 +152,7 @@ dist/gta6-checklist-v2.0.0.zip — готовый архив
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE). Мод только читает игру и пишет собственный blob `GTA6 Checklist` в сохранение.
+
+## PortWatch
+
+portwatch-verify-nvcjvwbpgadz
