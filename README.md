@@ -7,7 +7,7 @@
 (`plugins\checklist.asi`). Начиная с 2.0.0 мод больше не Luau-скрипт — он рисует свой интерфейс через
 draw-API VISE и работает без ImGui.
 
-![Меню чек-листа](docs/screenshots/menu.png)
+![GTA 6 · Настоящие 100 % — чек-лист](docs/banner.png)
 
 ## Возможности
 
@@ -88,7 +88,7 @@ draw-API VISE и работает без ImGui.
 
 ## Установка
 
-1. Скачайте [`dist/gta6-checklist-v2.0.0.zip`](dist/gta6-checklist-v2.0.0.zip) и распакуйте.
+1. Скачайте [`dist/gta6-checklist-v2.0.0.zip`](dist/gta6-checklist-v2.0.0.zip) (или архив из [Releases](../../releases)) и распакуйте.
 2. Запустите **`install.bat`** и укажите папку VODKA (где `vodka.exe`; по умолчанию `D:\Games\vodka`).
    Скрипт скопирует:
    - `plugins\checklist.asi` → `<VODKA>\plugins\`
@@ -130,6 +130,7 @@ plugins/checklist.asi         — мод (C++20, ~5.2 МБ, статическа
 scripts/
   sounds/*.wav                — звуки (check, uncheck, click, tab, open, close, found, warn, gps)
   save_sync/…                 — синхронизация с сейвом
+docs/banner.png, docs/icon.png — баннер 1280×720 и иконка 256×256 (для PortWatch)
 docs/screenshots/             — скриншоты для README
 source/                       — исходники C++ (src/) и генераторы (gen/)
 dist/gta6-checklist-v2.0.0.zip — готовый архив
