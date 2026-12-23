@@ -131,6 +131,7 @@ scripts/
   sounds/*.wav                — звуки (check, uncheck, click, tab, open, close, found, warn, gps)
   save_sync/…                 — синхронизация с сейвом
 docs/banner.png, docs/icon.png — баннер 1280×720 и иконка 256×256 (для PortWatch)
+docs/gallery/               — 16:9-картики галереи для PortWatch (собирает gen_docs_gallery.py)
 docs/screenshots/             — скриншоты для README
 source/                       — исходники C++ (src/) и генераторы (gen/)
 dist/gta6-checklist-v2.0.0.zip — готовый архив
