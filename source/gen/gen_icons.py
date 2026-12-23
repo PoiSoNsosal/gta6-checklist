@@ -1,0 +1,216 @@
+# -*- coding: utf-8 -*-
+"""Минималистичные иконки (PNG + встраиваемые RGBA-массивы) для порта на C++.
+48x48, белый глиф с альфой (тинтуется draw_canvas'ом).
+Выход: assets/icons/<name>.png  +  src/icons_data.cpp
+"""
+import os
+from PIL import Image, ImageDraw
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, '..')
+OUT_PNG = os.path.join(ROOT, 'assets', 'icons')
+OUT_CPP = os.path.join(ROOT, 'src', 'icons_data.cpp')
+os.makedirs(OUT_PNG, exist_ok=True)
+
+S = 48  # размер
+
+
+def canvas():
+    img = Image.new('L', (S, S), 0)
+    return img, ImageDraw.Draw(img)
+
+
+def rounded_outline(d, box, r, w):
+    d.rounded_rectangle(box, radius=r, outline=255, width=w)
+
+
+def draw_missions(d):
+    # хлопушка: верхняя планка + корпус
+    d.rounded_rectangle((9, 20, 39, 40), radius=4, outline=255, width=3)
+    d.polygon([(8, 20), (40, 12), (40, 20), (8, 26)], fill=255)
+    # полосочки в верхней планке (вырезы)
+    for x in (15, 24, 33):
+        d.line((x, 15, x - 4, 25), fill=0, width=4)
+
+
+def draw_weapons(d):
+    # пистолет
+    d.rounded_rectangle((8, 16, 36, 24), radius=2, fill=255)          # ствол/затвор
+    d.polygon([(24, 24), (34, 24), (31, 41), (23, 41)], fill=255)      # рукоять
+    d.rectangle((24, 24, 27, 28), fill=255)
+    d.rectangle((12, 24, 20, 27), fill=255)                            # спусковая скоба
+
+
+def draw_vehicles(d):
+    d.rounded_rectangle((7, 25, 41, 35), radius=4, fill=255)           # кузов
+    d.polygon([(15, 25), (19, 17), (29, 17), (35, 25)], fill=255)      # крыша
+    d.polygon([(19, 24), (21, 19), (28, 19), (32, 24)], fill=0)        # окно (вырез)
+    for cx in (15, 33):
+        d.ellipse((cx - 5, 30, cx + 5, 40), fill=255)
+        d.ellipse((cx - 2, 33, cx + 2, 37), fill=0)
+
+
+def draw_animals(d):
+    d.ellipse((16, 24, 32, 38), fill=255)                              # подушечка
+    for cx, cy in ((12, 21), (20, 15), (28, 15), (36, 21)):
+        d.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=255)
+
+
+def draw_collections(d):
+    # стопка карточек (три скруглённых контура со сдвигом)
+    for k in (2, 1, 0):
+        d.rounded_rectangle((8 + k * 5, 10 + k * 5, 30 + k * 5, 36 + k * 5), radius=4, outline=255, width=3)
+
+
+def draw_robberies(d):
+    # мешок с деньгами
+    d.ellipse((12, 18, 36, 40), fill=255)
+    d.rectangle((20, 12, 28, 20), fill=255)
+    d.polygon([(16, 14), (32, 14), (28, 12), (20, 12)], fill=255)
+    d.ellipse((21, 24, 27, 34), fill=0)
+    d.rectangle((23, 26, 25, 32), fill=255)
+
+
+def draw_gyms(d):
+    d.rectangle((14, 22, 34, 26), fill=255)
+    d.rounded_rectangle((8, 15, 14, 33), radius=2, fill=255)
+    d.rounded_rectangle((34, 15, 40, 33), radius=2, fill=255)
+    d.rounded_rectangle((4, 19, 8, 29), radius=2, fill=255)
+    d.rounded_rectangle((40, 19, 44, 29), radius=2, fill=255)
+
+
+def draw_activities(d):
+    # кубок
+    d.rounded_rectangle((15, 9, 33, 25), radius=5, fill=255)
+    d.polygon([(20, 25), (28, 25), (26, 32), (22, 32)], fill=255)
+    d.rectangle((16, 34, 32, 38), fill=255)
+
+
+def draw_clothing(d):
+    # вешалка
+    d.arc((20, 8, 28, 18), 200, 40, fill=255, width=3)
+    d.line((24, 17, 24, 20), fill=255, width=3)
+    d.line((24, 20, 7, 36), fill=255, width=3)
+    d.line((24, 20, 41, 36), fill=255, width=3)
+    d.line((7, 36, 41, 36), fill=255, width=3)
+    d.line((24, 20, 24, 36), fill=255, width=2)
+
+
+def draw_map(d):
+    # пин
+    d.ellipse((15, 8, 33, 26), fill=255)
+    d.polygon([(17, 24), (31, 24), (24, 41)], fill=255)
+    d.ellipse((21, 14, 27, 20), fill=0)
+
+
+def draw_check(d):
+    d.line((11, 25, 20, 34), fill=255, width=6, joint='curve')
+    d.line((20, 34, 37, 13), fill=255, width=6, joint='curve')
+
+
+def draw_gps(d):
+    d.polygon([(24, 6), (37, 41), (24, 33), (11, 41)], fill=255)
+
+
+def draw_star(d):
+    d.polygon([(24, 5), (29, 19), (43, 24), (29, 29), (24, 43), (19, 29), (5, 24), (19, 19)], fill=255)
+
+
+def draw_warn(d):
+    d.line((24, 8, 43, 39), fill=255, width=4)
+    d.line((24, 8, 5, 39), fill=255, width=4)
+    d.line((5, 39, 43, 39), fill=255, width=4)
+    d.line((24, 17, 24, 27), fill=255, width=4)
+    d.ellipse((22, 30, 26, 34), fill=255)
+
+
+def draw_search(d):
+    d.ellipse((9, 9, 31, 31), outline=255, width=4)
+    d.line((28, 28, 40, 40), fill=255, width=5)
+
+
+def draw_book(d):
+    d.rounded_rectangle((9, 9, 39, 39), radius=3, outline=255, width=3)
+    d.line((16, 9, 16, 39), fill=255, width=3)
+    d.line((21, 17, 34, 17), fill=255, width=3)
+    d.line((21, 24, 34, 24), fill=255, width=3)
+    d.line((21, 31, 30, 31), fill=255, width=3)
+
+
+def draw_plus(d):
+    d.line((24, 12, 24, 36), fill=255, width=5)
+    d.line((12, 24, 36, 24), fill=255, width=5)
+
+
+def draw_minus(d):
+    d.line((12, 24, 36, 24), fill=255, width=5)
+
+
+def draw_chevron(d):
+    d.line((16, 14, 30, 24), fill=255, width=5)
+    d.line((30, 24, 16, 34), fill=255, width=5)
+
+
+def draw_lock(d):
+    d.rounded_rectangle((11, 21, 37, 40), radius=4, fill=255)
+    d.arc((15, 8, 33, 30), 180, 360, fill=255, width=4)
+    d.ellipse((21, 26, 27, 32), fill=0)
+    d.rectangle((23, 29, 25, 35), fill=0)
+
+
+ICONS = {
+    'missions': draw_missions, 'weapons': draw_weapons, 'vehicles': draw_vehicles,
+    'animals': draw_animals, 'collections': draw_collections, 'robberies': draw_robberies,
+    'gyms': draw_gyms, 'activities': draw_activities, 'clothing': draw_clothing,
+    'map': draw_map, 'check': draw_check, 'gps': draw_gps, 'star': draw_star,
+    'warn': draw_warn, 'search': draw_search, 'book': draw_book, 'plus': draw_plus,
+    'minus': draw_minus, 'chevron': draw_chevron, 'lock': draw_lock,
+}
+
+names = list(ICONS.keys())
+rgba_by_name = {}
+
+for name, fn in ICONS.items():
+    img, d = canvas()
+    fn(d)
+    img.save(os.path.join(OUT_PNG, name + '.png'))
+    rgba = bytearray()
+    px = img.load()
+    for y in range(S):
+        for x in range(S):
+            a = px[x, y]
+            rgba.extend((255, 255, 255, a))
+    rgba_by_name[name] = bytes(rgba)
+
+# контактный лист для визуальной проверки
+sheet = Image.new('RGBA', (S * len(names), S), (12, 12, 12, 255))
+for i, name in enumerate(names):
+    im = Image.open(os.path.join(OUT_PNG, name + '.png'))
+    tint = Image.new('RGBA', (S, S), (185, 150, 255, 255))
+    im2 = Image.merge('RGBA', (tint.split()[0], tint.split()[1], tint.split()[2], im))
+    sheet.paste(im2, (i * S, 0), im2)
+sheet.save(os.path.join(OUT_PNG, '_sheet.png'))
+
+with open(OUT_CPP, 'w', encoding='utf-8', newline='\n') as f:
+    f.write('// Сгенерировано gen/gen_icons.py: RGBA 48x48 (белый глиф + альфа), тинт через draw_canvas.\n')
+    f.write('#include "icons_data.h"\n\n')
+    for name in names:
+        data = rgba_by_name[name]
+        f.write('const unsigned char ICON_%s[%d] = {\n' % (name, len(data)))
+        for i in range(0, len(data), 48):
+            f.write(','.join(str(b) for b in data[i:i + 48]) + ',\n')
+        f.write('};\n\n')
+    f.write('const CDIconDef CD_ICONS[] = {\n')
+    for name in names:
+        f.write('  {"%s", ICON_%s, %d, %d},\n' % (name, name, S, S))
+    f.write('};\nconst int CD_ICONS_N = %d;\n' % len(names))
+
+with open(os.path.join(ROOT, 'src', 'icons_data.h'), 'w', encoding='utf-8', newline='\n') as f:
+    f.write('''// Сгенерировано gen/gen_icons.py. НЕ РЕДАКТИРОВАТЬ.
+#pragma once
+struct CDIconDef { const char* name; const unsigned char* rgba; int w, h; };
+extern const CDIconDef CD_ICONS[];
+extern const int CD_ICONS_N;
+''')
+
+print('icons:', len(names), '->', OUT_PNG)
