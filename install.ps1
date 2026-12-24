@@ -1,4 +1,4 @@
-﻿# install.ps1 — установка мода «GTA 6 · Настоящие 100 %» (C++ .asi, VISE / VODKA).
+﻿# install.ps1 — установка мода «GTA 6 · Настоящие 100 %» (C++ .asi, плагин VISE: VODKA, VIctory-Bogdy, LarpCity и др.).
 # Запуск: install.bat  (или powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1)
 param(
     [string]$GameDir = ''
@@ -20,8 +20,13 @@ if (-not (Test-Path -LiteralPath $GameDir)) {
     Write-Host "Папка не найдена: $GameDir" -ForegroundColor Red
     exit 1
 }
-if (-not (Test-Path -LiteralPath (Join-Path $GameDir 'vodka.exe'))) {
-    Write-Host "Внимание: vodka.exe не найден в $GameDir — ставлю всё равно." -ForegroundColor Yellow
+if (-not (Test-Path -LiteralPath (Join-Path $GameDir 'vise_core.dll'))) {
+    Write-Host "Внимание: в $GameDir нет vise_core.dll — похоже, VISE здесь не установлен." -ForegroundColor Yellow
+    Write-Host "  Мод — плагин VISE: поставьте VISE (Install-VISE.cmd из github.com/letilav0/VISE/releases) в папку раннера," -ForegroundColor Yellow
+    Write-Host "  потом запустите install.bat ещё раз. Файлы всё равно скопирую." -ForegroundColor Yellow
+}
+if (-not (Test-Path -LiteralPath (Join-Path $GameDir 'vodka.exe')) -and -not (Test-Path -LiteralPath (Join-Path $GameDir 'vise_core.dll'))) {
+    Write-Host "Внимание: ни vodka.exe, ни vise_core.dll не найдены в $GameDir — ставлю всё равно." -ForegroundColor Yellow
 }
 
 $plugins = Join-Path $GameDir 'plugins'
@@ -71,6 +76,6 @@ if ($nodeFound) {
     Write-Host '  Поставьте Node.js LTS с https://nodejs.org и перезапустите install.bat (мод работает и без неё).'
 }
 Write-Host ''
-Write-Host 'Готово! Запустите игру через vodka-launcher.exe --play и нажмите в игре F3.' -ForegroundColor Cyan
+Write-Host 'Готово! Запустите игру (VODKA: vodka-launcher.exe --play; другой раннер — его лаунчером) и нажмите в игре F3.' -ForegroundColor Cyan
 Write-Host 'Пока меню открыто, игра стоит на паузе; F3 или Esc — закрыть.'
 Write-Host ''

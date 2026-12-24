@@ -24,7 +24,7 @@ constexpr int TABS_N   = 9;
 constexpr int MAP_TAB  = 10;
 constexpr int SETTINGS_TAB = 11;     // вкладка «Настройки» (после «Карты»)
 constexpr int N_CATS   = 12;         // категорий уведомлений (0..11)
-constexpr const char* MOD_VERSION = "2.1.1";
+constexpr const char* MOD_VERSION = "2.1.2";
 constexpr uint8_t F_MISSABLE = 1, F_PONR = 2, F_OPT = 4;
 
 struct Toast {

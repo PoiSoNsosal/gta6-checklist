@@ -44,7 +44,7 @@ bash gen/build.sh
 и плагин не грузится), `-lwinmm` (PlaySound), `-lwinhttp` (проверка обновлений), `-lshell32` (ссылки).
 
 Офлайн-проверка (SDK): `vise-sdk-host.exe <путь к checklist.asi>` →
-`cpp port initialized (tick=1, hud=0, key=1)`, `ready: v2.1.1 — 8269 visible items (8781 total, 512 dupes merged)
+`cpp port initialized (tick=1, hud=0, key=1)`, `ready: v2.1.2 — 8269 visible items (8781 total, 512 dupes merged)
 in 9 tabs, 429 sub-bits`, `act: init rule set (20 rules)`, `cpp port shutdown`.
 
 Смоук-тест: `bash tests/build_smoke.sh` — прогон всех 11 вкладок (вкл. «Настройки»), поиска,

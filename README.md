@@ -1,7 +1,10 @@
-# GTA 6 · «Настоящие 100 %» — чек-лист для VISE (v2.1.1, C++)
+# GTA 6 · «Настоящие 100 %» — чек-лист для VISE (v2.1.2, C++)
 
-Внутриигровой полноэкранный чек-лист для **GTA VI** (билд 1.0.2.1, одиночная игра под **VODKA** / larp):
-всё, что нужно для настоящих 100 %, включая пропускаемое.
+Внутриигровой полноэкранный чек-лист для **GTA VI** (билд 1.0.2.1, одиночная игра на **VISE-раннерах**:
+VODKA, VIctory-Bogdy, LarpCity и др.): всё, что нужно для настоящих 100 %, включая пропускаемое.
+
+> ⚠️ **VODKA закрыт 24.12.2026** (DMCA Take-Two). Мод — обычный плагин **[VISE](https://github.com/letilav0/VISE)**, а не VODKA-специфичный,
+> поэтому он ставится на любой раннер, где работает VISE — см. [Другие порты](#другие-порты--экспериментально).
 
 Написан на **C++20** как нативный плагин загрузчика модов **[VISE](https://github.com/letilav0/VISE)** 0.9.0+
 (`plugins\checklist.asi`). Начиная с 2.0.0 мод больше не Luau-скрипт — он рисует свой интерфейс через
@@ -96,28 +99,59 @@ draw-API VISE и работает без ImGui.
 | Что | Версия |
 |---|---|
 | GTA VI | Xbox Series билд 1.0.2.1 (`game_scarlett_master.exe`), одиночная игра |
-| Лаунчер | VODKA 0.8.1+ |
+| Раннер | любой с VISE: VODKA 0.8.1+, VIctory-Bogdy (victory-bogdy), LarpCity, ReVIctory, VIctory, Darner, Clancy, Kestrel-Next и др. |
 | VISE | 0.9.0+ (плагины `.asi`) |
 | Node.js | LTS — только для синхронизации с сейвом (необязательно) |
 
 ## Установка
 
-1. Скачайте [`dist/gta6-checklist-v2.1.1.zip`](dist/gta6-checklist-v2.1.1.zip) (или архив из [Releases](../../releases)) и распакуйте.
-2. Запустите **`install.bat`** и укажите папку VODKA (где `vodka.exe`; по умолчанию `D:\Games\vodka`).
+1. Скачайте [`dist/gta6-checklist-v2.1.2.zip`](dist/gta6-checklist-v2.1.2.zip) (или архив из [Releases](../../releases)) и распакуйте.
+2. Запустите **`install.bat`** и укажите папку раннера (где его `.exe` и папки `plugins`/`scripts`; для VODKA по умолчанию `D:\Games\vodka`).
    Скрипт скопирует:
-   - `plugins\checklist.asi` → `<VODKA>\plugins\`
-   - `scripts\sounds\*.wav` → `<VODKA>\scripts\sounds\`
-   - `scripts\save_sync\*` → `<VODKA>\scripts\save_sync\`
+   - `plugins\checklist.asi` → `<раннер>\plugins\`
+   - `scripts\sounds\*.wav` → `<раннер>\scripts\sounds\`
+   - `scripts\save_sync\*` → `<раннер>\scripts\save_sync\`
    - если остался старый `scripts\checklist.luau` — переименует в `checklist.luau.disabled`
    - пропишет автозапуск синка в `HKCU\Run` (скрыто: `conhost.exe --headless powershell …`).
-3. Запустите игру через `vodka-launcher.exe --play` и нажмите в игре **F3**.
+3. Запустите игру (VODKA: `vodka-launcher.exe --play`; другой раннер — его лаунчером) и нажмите в игре **F3**.
 
-**Вручную:** скопируйте `plugins\checklist.asi` в `<VODKA>\plugins\`, `scripts\sounds` и `scripts\save_sync`
-в `<VODKA>\scripts\`, затем запустите `scripts\save_sync\sync_watch.ps1` (PowerShell, скрыто) — он нужен
+**Вручную:** скопируйте `plugins\checklist.asi` в `<раннер>\plugins\`, `scripts\sounds` и `scripts\save_sync`
+в `<раннер>\scripts\`, затем запустите `scripts\save_sync\sync_watch.ps1` (PowerShell, скрыто) — он нужен
 только для подтягивания уже изученного из сейва. Без него мод работает, но не будет знать, что вы изучили
 до установки.
 
 > `plugins\vise-menu.asi` для C++-версии отключать не обязательно (ImGui не используется).
+
+## Другие порты — экспериментально
+
+Мод — плагин **VISE** (`.asi`, C ABI 1.10) и не привязан к VODKA: пути к `scripts\.data`, звукам и теме он
+берёт от `vise_core.dll`, а VISE поддерживает **45+ раннеров** (VODKA, **VIctory-Bogdy** / victory-bogdy, LarpCity,
+CNF-Larp, Larp-AMD, ReVIctory, VIctory, Vesper, Darner, Clancy, Kestrel-Next, GIMZZY, Linux `PengVIn`/`xmem` и др. —
+полный список в [README VISE](https://github.com/letilav0/VISE)).
+
+| Порт | Статус |
+|---|---|
+| VODKA (VISE 0.9.10) | ✅ проверено в игре (24.12.2026, до закрытия VODKA) |
+| VIctory-Bogdy и другие VISE-раннеры | 🧪 **экспериментально, не тестировалось** |
+
+**Что ожидается работать на другом VISE-раннере:** меню (F3), все 11 вкладок, отметки и автоотметки,
+подсказки, звуки. **Что может не работать:** `scripts\save_sync` (ищет сейв по путям VODKA:
+`%APPDATA%\app.skuza.vodka\…`, `%LOCALAPPDATA%\larp\…` — если у вашего раннера сейвы лежат иначе,
+синк просто не найдёт сейв, мод при этом работает), а также blob `GTA6 Checklist` в сейве — если форк
+меняет формат сейва, отметки могут не сохраняться.
+
+**Как поставить на другом порте:**
+1. Поставьте VISE (`Install-VISE.cmd` из [его релиза](https://github.com/letilav0/VISE/releases)) в папку раннера —
+   рядом с его `.exe` должны появиться `vise_core.dll`, `plugins\`, `scripts\`.
+2. Запустите `install.bat` из этого репозитория и укажите папку раннера (или вручную скопируйте
+   `plugins\checklist.asi` → `<раннер>\plugins\`, `scripts\sounds` и `scripts\save_sync` → `<раннер>\scripts\`).
+3. Запустите игру и нажмите **F3**.
+
+**Расскажите, как оно у вас:** если мод заработал (или нет) на другом порте — напишите в
+[Issues](https://github.com/PoiSoNsosal/gta6-checklist/issues): **порт и версия раннера** (например, victory-bogdy 3.1),
+версия VISE, что работает / что сломано, скриншот и строки `checklist:` из `vise.log`. На PortWatch у мода есть
+вкладка **Ports** — там можно нажать **«Report whether it worked for you»** и отметить свой порт
+(вердикт появляется после 3+ ответов).
 
 ## Синхронизация с сейвом (`save_sync`)
 
@@ -148,7 +182,7 @@ docs/banner.png, docs/icon.png — баннер 1280×720 и иконка 256×2
 docs/gallery/               — 16:9-картики галереи для PortWatch (собирает gen_docs_gallery.py)
 docs/screenshots/             — скриншоты для README
 source/                       — исходники C++ (src/), генераторы (gen/) и смоук-тест (tests/)
-dist/gta6-checklist-v2.1.1.zip — готовый архив
+dist/gta6-checklist-v2.1.2.zip — готовый архив
 ```
 
 ## Сборка из исходников
@@ -160,7 +194,7 @@ dist/gta6-checklist-v2.1.1.zip — готовый архив
 вкладок, поиска, экспорта/импорта JSON и проверки обновлений).
 
 Офлайн-проверка: `vise-sdk-host.exe source/build/checklist.asi` →
-`cpp port initialized`, `ready: v2.1.1 — 8269 visible items (8781 total, 512 dupes merged) in 9 tabs, 429 sub-bits`,
+`cpp port initialized`, `ready: v2.1.2 — 8269 visible items (8781 total, 512 dupes merged) in 9 tabs, 429 sub-bits`,
 `act: init rule set (20 rules)`, чистый shutdown.
 
 ## Что изменилось
