@@ -2,6 +2,7 @@
 // анимации (звёздный «созвездия»-фон, плавные ховеры, прогресс-бар, тосты), иконки (canvas).
 #include "app.h"
 #include <windows.h>
+#include <shellapi.h>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -25,25 +26,66 @@ void key_event_push(uint32_t vk, bool down, uint32_t mods) {
 }
 
 // ---------------------------------------------------------------------------
-// палитра (black + violet; можно переопределить через .data\checklist_theme.ini)
+// палитры (6 встроенных, выбор в «Настройках»; .data\checklist_theme.ini — своя палитра)
 // ---------------------------------------------------------------------------
 struct Theme {
     float bg[3], panel[3], panel2[3], border[3], accent[3], accent2[3];
     float text[3], dim[3], good[3], warn[3], orange[3], teal[3];
 };
-static Theme g_th = {
-    {0.043f, 0.040f, 0.062f}, {0.082f, 0.075f, 0.114f}, {0.115f, 0.100f, 0.170f},
-    {0.215f, 0.185f, 0.330f}, {0.650f, 0.420f, 1.000f}, {0.430f, 0.290f, 0.920f},
-    {0.950f, 0.930f, 1.000f}, {0.560f, 0.520f, 0.680f}, {0.490f, 0.890f, 0.550f},
-    {1.000f, 0.480f, 0.360f}, {1.000f, 0.700f, 0.360f}, {0.390f, 0.860f, 0.810f}};
 
+static const Theme PALETTES[] = {
+    // 0 Фиолетовая (по умолчанию)
+    {{0.043f, 0.040f, 0.062f}, {0.082f, 0.075f, 0.114f}, {0.115f, 0.100f, 0.170f},
+     {0.215f, 0.185f, 0.330f}, {0.650f, 0.420f, 1.000f}, {0.430f, 0.290f, 0.920f},
+     {0.950f, 0.930f, 1.000f}, {0.560f, 0.520f, 0.680f}, {0.490f, 0.890f, 0.550f},
+     {1.000f, 0.480f, 0.360f}, {1.000f, 0.700f, 0.360f}, {0.390f, 0.860f, 0.810f}},
+    // 1 Синяя
+    {{0.031f, 0.043f, 0.078f}, {0.059f, 0.078f, 0.125f}, {0.086f, 0.114f, 0.184f},
+     {0.153f, 0.204f, 0.341f}, {0.359f, 0.612f, 1.000f}, {0.208f, 0.388f, 0.878f},
+     {0.929f, 0.949f, 1.000f}, {0.518f, 0.576f, 0.706f}, {0.427f, 0.851f, 0.576f},
+     {0.980f, 0.431f, 0.365f}, {1.000f, 0.694f, 0.376f}, {0.349f, 0.812f, 0.867f}},
+    // 2 Изумруд
+    {{0.024f, 0.051f, 0.039f}, {0.047f, 0.086f, 0.071f}, {0.075f, 0.129f, 0.106f},
+     {0.129f, 0.243f, 0.196f}, {0.239f, 0.851f, 0.588f}, {0.110f, 0.580f, 0.408f},
+     {0.910f, 1.000f, 0.953f}, {0.459f, 0.639f, 0.561f}, {0.561f, 0.933f, 0.510f},
+     {1.000f, 0.478f, 0.365f}, {0.965f, 0.729f, 0.373f}, {0.392f, 0.871f, 0.843f}},
+    // 3 Янтарь
+    {{0.055f, 0.039f, 0.024f}, {0.102f, 0.075f, 0.047f}, {0.153f, 0.114f, 0.075f},
+     {0.290f, 0.204f, 0.118f}, {0.980f, 0.659f, 0.298f}, {0.855f, 0.459f, 0.153f},
+     {1.000f, 0.957f, 0.910f}, {0.678f, 0.590f, 0.494f}, {0.561f, 0.871f, 0.471f},
+     {1.000f, 0.443f, 0.333f}, {1.000f, 0.780f, 0.400f}, {0.412f, 0.847f, 0.816f}},
+    // 4 Роза
+    {{0.063f, 0.031f, 0.047f}, {0.110f, 0.055f, 0.078f}, {0.161f, 0.086f, 0.122f},
+     {0.325f, 0.141f, 0.208f}, {1.000f, 0.420f, 0.545f}, {0.808f, 0.227f, 0.408f},
+     {1.000f, 0.925f, 0.941f}, {0.690f, 0.514f, 0.588f}, {0.510f, 0.875f, 0.576f},
+     {1.000f, 0.541f, 0.329f}, {1.000f, 0.729f, 0.408f}, {0.416f, 0.847f, 0.878f}},
+    // 5 Бирюза
+    {{0.024f, 0.047f, 0.063f}, {0.047f, 0.078f, 0.098f}, {0.071f, 0.114f, 0.141f},
+     {0.122f, 0.231f, 0.290f}, {0.220f, 0.851f, 0.941f}, {0.114f, 0.545f, 0.769f},
+     {0.918f, 0.976f, 1.000f}, {0.475f, 0.608f, 0.671f}, {0.510f, 0.914f, 0.561f},
+     {1.000f, 0.459f, 0.400f}, {1.000f, 0.714f, 0.400f}, {0.349f, 0.914f, 0.867f}},
+};
+static const int N_PALETTES = (int)(sizeof(PALETTES) / sizeof(PALETTES[0]));
+static const char* PAL_RU[] = {"Фиолетовая", "Синяя", "Изумруд", "Янтарь", "Роза", "Бирюза"};
+static const char* PAL_EN[] = {"Violet", "Blue", "Emerald", "Amber", "Rose", "Cyan"};
+
+static Theme g_th = PALETTES[0];
+static int  g_theme_cur = 0;          // индекс применённой палитры (-1 = своя из ini)
 static bool g_theme_tried = false;
+
+static void apply_palette(int idx) {
+    if (idx < 0 || idx >= N_PALETTES) idx = 0;
+    g_th = PALETTES[idx];
+    g_theme_cur = idx;
+    g_theme_tried = true;
+}
 
 static void read_theme() {
     if (g_theme_tried) return;
     g_theme_tried = true;
-    // путь: ...\scripts\.data\checklist_theme.ini — берём из core (данные-каталог недоступен здесь),
-    // поэтому пробуем относительный от vise_core.dll
+    g_th = PALETTES[0];
+    g_theme_cur = 0;
+    // путь: ...\scripts\.data\checklist_theme.ini — берём от vise_core.dll
     char buf[MAX_PATH] = {0};
     HMODULE core = GetModuleHandleW(L"vise_core.dll");
     std::string path;
@@ -52,32 +94,36 @@ static void read_theme() {
         path = (pos == std::string::npos ? std::string("") : p.substr(0, pos + 1)) + "scripts\\.data\\checklist_theme.ini";
     } else path = "D:\\Games\\vodka\\scripts\\.data\\checklist_theme.ini";
     FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return;
-    char line[256];
-    while (fgets(line, sizeof line, f)) {
-        char* eq = strchr(line, '='); if (!eq) continue;
-        *eq = 0;
-        char* key = line; char* val = eq + 1;
-        while (*val == ' ') val++;
-        char* h = strchr(val, '#'); if (h) val = h + 1;
-        unsigned r = 0, g = 0, b = 0;
-        if (sscanf(val, "%02x%02x%02x", &r, &g, &b) != 3) continue;
-        float* dst = nullptr;
-        if (!strcmp(key, "bg")) dst = g_th.bg;
-        else if (!strcmp(key, "panel")) dst = g_th.panel;
-        else if (!strcmp(key, "panel2")) dst = g_th.panel2;
-        else if (!strcmp(key, "border")) dst = g_th.border;
-        else if (!strcmp(key, "accent")) dst = g_th.accent;
-        else if (!strcmp(key, "accent2")) dst = g_th.accent2;
-        else if (!strcmp(key, "text")) dst = g_th.text;
-        else if (!strcmp(key, "dim")) dst = g_th.dim;
-        else if (!strcmp(key, "good")) dst = g_th.good;
-        else if (!strcmp(key, "warn")) dst = g_th.warn;
-        else if (!strcmp(key, "orange")) dst = g_th.orange;
-        else if (!strcmp(key, "teal")) dst = g_th.teal;
-        if (dst) { dst[0] = r / 255.f; dst[1] = g / 255.f; dst[2] = b / 255.f; }
+    if (f) {
+        bool any = false;
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            char* eq = strchr(line, '='); if (!eq) continue;
+            *eq = 0;
+            char* key = line; char* val = eq + 1;
+            while (*val == ' ') val++;
+            char* h = strchr(val, '#'); if (h) val = h + 1;
+            unsigned r = 0, g = 0, b = 0;
+            if (sscanf(val, "%02x%02x%02x", &r, &g, &b) != 3) continue;
+            float* dst = nullptr;
+            if (!strcmp(key, "bg")) dst = g_th.bg;
+            else if (!strcmp(key, "panel")) dst = g_th.panel;
+            else if (!strcmp(key, "panel2")) dst = g_th.panel2;
+            else if (!strcmp(key, "border")) dst = g_th.border;
+            else if (!strcmp(key, "accent")) dst = g_th.accent;
+            else if (!strcmp(key, "accent2")) dst = g_th.accent2;
+            else if (!strcmp(key, "text")) dst = g_th.text;
+            else if (!strcmp(key, "dim")) dst = g_th.dim;
+            else if (!strcmp(key, "good")) dst = g_th.good;
+            else if (!strcmp(key, "warn")) dst = g_th.warn;
+            else if (!strcmp(key, "orange")) dst = g_th.orange;
+            else if (!strcmp(key, "teal")) dst = g_th.teal;
+            if (dst) { dst[0] = r / 255.f; dst[1] = g / 255.f; dst[2] = b / 255.f; any = true; }
+        }
+        fclose(f);
+        if (any && !g_ui.theme_has_sel) g_theme_cur = -1;   // своя палитра из ini
     }
-    fclose(f);
+    if (g_ui.theme_has_sel) apply_palette(g_ui.theme_sel);   // выбор в настройках важнее ini
 }
 
 // ---------------------------------------------------------------------------
@@ -109,8 +155,12 @@ static float mtext(const G& g, const std::string& s, float px, int weight = 0) {
     return w;            // пиксели
 }
 
-// ---- иконки (canvas) ----
-static uint32_t g_icon_canvas[64] = {};
+// ---- иконки: ОДИН canvas-атлас на все иконки ----
+// VISE-оверлей держит максимум kMaxLiveCanvases = 16 canvas'ов на всех (и Kerosene через
+// ViceHook-мост тоже их создаёт), поэтому 23 отдельных canvas'а не влезали: иконки после 16-й
+// (plus/minus/chevron/lock) не рисовались. Теперь все иконки в одной текстуре-атласе,
+// нужная вырезается clip-прямоугольником.
+static uint32_t g_atlas_canvas = 0;
 static bool g_icons_tried = false;
 
 static int icon_index(const char* name) {
@@ -123,22 +173,40 @@ static void icons_ensure(const G& g) {
     g_icons_tried = true;
     if (g.d->size < offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*) ||
         g.d->create_canvas == nullptr || g.d->update_canvas == nullptr || g.d->draw_canvas == nullptr) return;
-    for (int i = 0; i < CD_ICONS_N && i < 64; i++) {
-        uint32_t id = g.d->create_canvas(g.d->ctx, (uint32_t)CD_ICONS[i].w, (uint32_t)CD_ICONS[i].h);
-        if (!id) continue;
-        if (g.d->update_canvas(g.d->ctx, id, CD_ICONS[i].rgba,
-                               (size_t)CD_ICONS[i].w * CD_ICONS[i].h * 4, (uint32_t)CD_ICONS[i].w * 4) != 0) {
-            g_icon_canvas[i] = id;
-        }
-    }
+    uint32_t id = g.d->create_canvas(g.d->ctx, (uint32_t)CD_ATLAS_W, (uint32_t)CD_ATLAS_H);
+    if (!id) return;
+    if (g.d->update_canvas(g.d->ctx, id, ICON_ATLAS, (size_t)CD_ATLAS_W * CD_ATLAS_H * 4, (uint32_t)CD_ATLAS_W * 4) != 0)
+        g_atlas_canvas = id;
 }
 
 static void icon(const G& g, const char* name, float x, float y, float sz, const float c[3], float a) {
+    if (!g_atlas_canvas) return;
     int i = icon_index(name);
     if (i < 0) return;
-    uint32_t cv = g_icon_canvas[i];
-    if (!cv) return;
-    g.d->draw_canvas(g.d->ctx, cv, x, y, sz * g.S, sz * g.S, c[0], c[1], c[2], a);
+    float spx = sz * g.S;                 // размер иконки в px (глиф 48px)
+    if (spx < 1.0f) return;
+    float k = spx / 48.0f;                // масштаб: клетка атласа 52px → 52*k
+    float pad = 2.0f * k;                 // поля 2px с каждой стороны клетки
+    float ax = x - (float)(i * CD_ATLAS_CELL) * k - pad;
+    float ay = y - pad;
+    bool clip = g.d->size >= offsetof(vise_draw_api_v1, pop_clip_rect) + sizeof(void*) &&
+                g.d->push_clip_rect != nullptr && g.d->pop_clip_rect != nullptr;
+    if (clip) g.d->push_clip_rect(g.d->ctx, x, y, spx, spx);
+    g.d->draw_canvas(g.d->ctx, g_atlas_canvas, ax, ay, (float)CD_ATLAS_W * k, (float)CD_ATLAS_H * k,
+                     c[0], c[1], c[2], a);
+    if (clip) g.d->pop_clip_rect(g.d->ctx);
+}
+
+// векторный шеврон (стрелка вниз/вверх) — для кнопки раскрытия карточки
+static void chevron(const G& g, float cx, float cy, float hw, float hh, bool up, const float c[3], float a) {
+    float th = std::max(1.5f, 2.0f * g.S);
+    if (up) {
+        g.d->draw_line(g.d->ctx, cx - hw, cy + hh, cx, cy - hh, c[0], c[1], c[2], a, th);
+        g.d->draw_line(g.d->ctx, cx, cy - hh, cx + hw, cy + hh, c[0], c[1], c[2], a, th);
+    } else {
+        g.d->draw_line(g.d->ctx, cx - hw, cy - hh, cx, cy + hh, c[0], c[1], c[2], a, th);
+        g.d->draw_line(g.d->ctx, cx, cy + hh, cx + hw, cy - hh, c[0], c[1], c[2], a, th);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -303,10 +371,168 @@ static bool button(const Ctx& c, float x, float y, float w, float h, const std::
 // ---------------------------------------------------------------------------
 static bool g_sb_drag = false;
 
-static const char* NLAB[10] = {
+// ---------------------------------------------------------------------------
+// вкладка «Настройки»
+// ---------------------------------------------------------------------------
+static const char* NLAB_RU[N_CATS] = {
     "Сюжет и миссии", "Автоотметка: оружие", "Автоотметка: коллекции", "Автоотметка: животные",
     "Автоотметка: транспорт", "Автоотметка: ограбления", "Рядом: транспорт", "Рядом: животные",
-    "Рядом: прочее", "Системные (GPS и пр.)"};
+    "Рядом: прочее", "Системные (GPS и пр.)", "Автоотметка: испытания и спортзалы", "Новая версия мода (GitHub)"};
+static const char* NLAB_EN[N_CATS] = {
+    "Story & missions", "Auto-mark: weapons", "Auto-mark: collectibles", "Auto-mark: animals",
+    "Auto-mark: vehicles", "Auto-mark: robberies", "Nearby: vehicles", "Nearby: animals",
+    "Nearby: other", "System (GPS etc.)", "Auto-mark: stunts & gyms", "New mod version (GitHub)"};
+
+static const char* URL_GITHUB = "https://github.com/PoiSoNsosal/gta6-checklist/?tab=readme-ov-file";
+static const char* URL_PORTWATCH = "https://portwatch-vi.xyz/mods/#gta-6-100";
+
+static void settings_page(const Ctx& cc, double tnow) {
+    const G& g = cc.g;
+    auto P = [&](float v) { return v * g.S; };
+    const float L = P(26), R = g.vw - P(26);
+    const float top = P(122), bot = g.vh - P(62);
+
+    // ---- левая колонка: уведомления ----
+    const float lw = P(540);
+    {
+        float lx = L, ly = top, lh = bot - top;
+        rect(g, lx, ly, lw, lh, g_th.panel, 0.88f, P(14));
+        outline(g, lx, ly, lw, lh, g_th.border, 0.65f, P(14), P(1.0f));
+        text(g, lx + P(22), ly + P(12), T("Уведомления", "Notifications"), 21.f, 2, g_th.text, 1.f);
+        float yy = ly + P(50);
+        auto row = [&](bool& val, const std::string& label, bool master) {
+            bool h = hover(lx + P(18), yy, lw - P(36), P(36));
+            float bx = lx + P(22), bs = P(24);
+            rect(g, bx, yy + P(4), bs, bs, val ? g_th.accent : g_th.panel2, val ? 0.95f : 0.8f, P(6));
+            outline(g, bx, yy + P(4), bs, bs, val ? g_th.accent : (h ? g_th.accent : g_th.border), 0.9f, P(6), P(1.4f));
+            if (val) icon(g, "check", bx + P(3), yy + P(7), 18.f, g_th.bg, 1.0f);
+            text(g, bx + bs + P(12), yy + P(6), label, master ? 16.5f : 15.f, master ? 1 : 0,
+                 master ? g_th.text : (val ? g_th.text : g_th.dim), 0.95f);
+            if (h && g_ms.clicked) { val = !val; persist_settings_now(); sfx("click"); }
+            yy += P(37);
+        };
+        row(g_ui.notif_master, T("Все уведомления", "All notifications"), true);
+        for (int i = 0; i < N_CATS; i++) row(g_ui.notif[i], g_ui.lang_en ? NLAB_EN[i] : NLAB_RU[i], false);
+    }
+
+    // ---- правая колонка ----
+    const float rx = L + lw + P(20), rw = R - rx;
+    float y = top;
+
+    // Внешний вид: палитра
+    text(g, rx, y, T("Внешний вид · палитра", "Appearance · palette"), 18.5f, 2, g_th.text, 1.f);
+    y += P(30);
+    {
+        float d = P(42);
+        for (int i = 0; i < N_PALETTES; i++) {
+            float x = rx + i * (d + P(12));
+            bool cur = (g_theme_cur == i);
+            bool hov = hover(x - P(3), y - P(3), d + P(6), d + P(6));
+            const Theme& pt = PALETTES[i];
+            rect(g, x, y, d, d, pt.accent, 0.95f, d * 0.5f);
+            rect(g, x + d * 0.24f, y + d * 0.24f, d * 0.52f, d * 0.52f, pt.bg, 0.95f, d * 0.26f);
+            outline(g, x - P(3), y - P(3), d + P(6), d + P(6), cur ? g_th.text : (hov ? g_th.accent : g_th.border),
+                    cur ? 0.95f : 0.8f, (d + P(6)) * 0.5f, cur ? P(2.2f) : P(1.2f));
+            if (hov && g_ms.clicked) {
+                g_ui.theme_sel = i; g_ui.theme_has_sel = true;
+                apply_palette(i); persist_settings_now(); sfx("click");
+            }
+        }
+        const char* pname = g_ui.lang_en ? PAL_EN[g_theme_cur < 0 ? 0 : g_theme_cur] : PAL_RU[g_theme_cur < 0 ? 0 : g_theme_cur];
+        std::string pl = g_theme_cur < 0 ? std::string(T("Своя (checklist_theme.ini)", "Custom (checklist_theme.ini)"))
+                                         : std::string(T("Палитра: ", "Palette: ")) + pname;
+        text(g, rx + N_PALETTES * (d + P(12)) + P(4), y + P(11), pl, 15.5f, 1, g_th.text, 0.92f);
+    }
+    y += P(42) + P(20);
+
+    // Синхронизация с сейвом
+    text(g, rx, y, T("Синхронизация с сейвом", "Sync with save"), 18.5f, 2, g_th.text, 1.f);
+    y += P(30);
+    if (button(cc, rx, y, P(280), P(40), T("Синхронизировать с сейвом", "Sync with save"), false, 15.f, 1)) {
+        sync_with_save_manual();
+    }
+    text(g, rx + P(292), y + P(10), T("снимет лишние отметки и отметит найденное в игре", "clears wrong marks, marks what the save shows"),
+         14.f, 0, g_th.dim, 0.9f);
+    y += P(40) + P(18);
+
+    // Язык
+    text(g, rx, y, T("Язык интерфейса", "Interface language"), 18.5f, 2, g_th.text, 1.f);
+    y += P(30);
+    if (button(cc, rx, y, P(130), P(40), "Русский", !g_ui.lang_en, 15.f, 1)) {
+        if (g_ui.lang_en) { g_ui.lang_en = false; persist_settings_now(); g_ui.vis_dirty = true; }
+    }
+    if (button(cc, rx + P(138), y, P(130), P(40), "English", g_ui.lang_en, 15.f, 1)) {
+        if (!g_ui.lang_en) { g_ui.lang_en = true; persist_settings_now(); g_ui.vis_dirty = true; }
+    }
+    y += P(40) + P(18);
+
+    // О моде: версия, проверка обновлений, ссылки
+    text(g, rx, y, T("О моде", "About"), 18.5f, 2, g_th.text, 1.f);
+    y += P(30);
+    {
+        text(g, rx, y + P(9), std::string(T("Версия ", "Version ")) + MOD_VERSION, 16.f, 1, g_th.text, 0.95f);
+        int us = update_check_state();
+        std::string btnt = us == 1 ? T("Проверяю…", "Checking…") : T("Проверить обновления", "Check for updates");
+        if (button(cc, rx + P(150), y, P(220), P(38), btnt, false, 14.5f, 1)) {
+            if (us != 1) update_check_request(true);
+        }
+        std::string stt;
+        if (us == 3) stt = std::string(T("Доступно: v", "Available: v")) + update_latest_version();
+        else if (us == 2) stt = T("Установлена последняя версия", "You have the latest version");
+        else if (us == 4) stt = T("Не удалось проверить (нет сети?)", "Check failed (offline?)");
+        else if (us == 1) stt = T("Проверяется…", "Checking…");
+        if (!stt.empty()) text(g, rx + P(382), y + P(10), stt, 14.5f, 0, us == 3 ? g_th.accent : g_th.dim, 0.95f);
+        y += P(38) + P(10);
+        if (button(cc, rx, y, P(200), P(40), "GitHub", false, 15.f, 1, "github")) {
+            ShellExecuteA(nullptr, "open", URL_GITHUB, nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        if (button(cc, rx + P(210), y, P(200), P(40), "PortWatch", false, 15.f, 1, "globe")) {
+            ShellExecuteA(nullptr, "open", URL_PORTWATCH, nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        y += P(40) + P(18);
+    }
+
+    // Чек-лист в JSON: экспорт / импорт
+    text(g, rx, y, T("Чек-лист в JSON", "Checklist JSON"), 18.5f, 2, g_th.text, 1.f);
+    y += P(30);
+    {
+        if (button(cc, rx, y, P(220), P(40), T("Экспорт в JSON", "Export to JSON"), false, 15.f, 1)) {
+            std::string path; int cnt = 0;
+            if (export_checklist_json(path, cnt)) {
+                std::string nm = path; size_t sl = nm.find_last_of("\\/"); if (sl != std::string::npos) nm = nm.substr(sl + 1);
+                push_toast(0, T("Экспорт готов", "Export done"),
+                           {nm + "  ·  " + std::to_string(cnt) + T(" отметок", " marks"), export_dir()}, 9.0, 9);
+            } else {
+                push_toast(1, T("Не удалось экспортировать", "Export failed"), {export_dir()}, 8.0, 9);
+            }
+        }
+        static double imp_arm_until = 0.0;
+        bool armed = tnow < imp_arm_until;
+        std::string ilabel = armed ? T("Точно импортировать? Заменит отметки", "Confirm import? Replaces marks")
+                                   : std::string(T("Импорт из JSON", "Import from JSON"));
+        float iw = armed ? P(360) : P(220);
+        if (button(cc, rx + P(230), y, iw, P(40), ilabel, armed, 15.f, 1)) {
+            if (!armed) {
+                imp_arm_until = tnow + 5.0;
+            } else {
+                imp_arm_until = 0.0;
+                std::string path; int nd = 0, ns = 0; std::string err;
+                if (import_checklist_json(path, nd, ns, err)) {
+                    std::string nm = path; size_t sl = nm.find_last_of("\\/"); if (sl != std::string::npos) nm = nm.substr(sl + 1);
+                    push_toast(2, T("Импорт выполнен", "Import done"),
+                               {std::to_string(nd) + T(" отметок, ", " marks, ") + std::to_string(ns) + T(" подзадач", " subtasks"), nm}, 9.0, 9);
+                } else {
+                    push_toast(1, T("Импорт не выполнен", "Import failed"),
+                               {err == "no file" ? T("В папке нет .json файлов:", "No .json files in the folder:")
+                                                 : std::string(T("Не удалось прочитать файл из ", "Cannot read a file from ")) + export_dir()}, 9.0, 9);
+                }
+            }
+        }
+        y += P(40) + P(8);
+        text(g, rx, y, std::string(T("Папка: ", "Folder: ")) + export_dir() + T("  ·  импорт берёт самый свежий .json", "  ·  import picks the newest .json"),
+             13.5f, 0, g_th.dim, 0.85f);
+    }
+}
 
 void ui_frame(const vise_draw_api_v1* draw) {
     if (!draw) return;
@@ -359,8 +585,8 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 else if (e.vk == VK_HOME) g_ui.scroll = 0;
                 else if (e.vk == VK_END) g_ui.scroll = std::max(0, n - 1);
                 else if (e.vk == VK_LEFT) switch_tab(std::max(1, g_ui.tab - 1));
-                else if (e.vk == VK_RIGHT) switch_tab(g_ui.tab >= MAP_TAB ? 1 : g_ui.tab + 1);
-                else if (e.vk == VK_RETURN) g_ui.search_mode = true;
+                else if (e.vk == VK_RIGHT) switch_tab(g_ui.tab >= SETTINGS_TAB ? 1 : g_ui.tab + 1);
+                else if (e.vk == VK_RETURN) { if (g_ui.tab != SETTINGS_TAB) g_ui.search_mode = true; }
             }
         }
     }
@@ -382,10 +608,10 @@ void ui_frame(const vise_draw_api_v1* draw) {
         text(g, L, P(12), "GTA 6 · НАСТОЯЩИЕ 100%", 30.f, 2, g_th.text, 1.0f);
         {
             float tw = mtext(g, "GTA 6 · НАСТОЯЩИЕ 100%", 30.f, 2);
-            text(g, L + tw + P(12), P(25), "чек-лист", 16.f, 0, g_th.dim, 0.9f);
+            text(g, L + tw + P(12), P(25), T("чек-лист", "checklist"), 16.f, 0, g_th.dim, 0.9f);
         }
         {
-            std::string pr = "отмечено " + std::to_string(g_done_total) + " / " + std::to_string(CD_VISIBLE_TOTAL);
+            std::string pr = std::string(T("отмечено ", "done ")) + std::to_string(g_done_total) + " / " + std::to_string(CD_VISIBLE_TOTAL);
             text(g, R, P(12), pr, 17.f, 1, g_th.text, 0.95f, 2);
             float pct = (float)g_done_total / (float)CD_VISIBLE_TOTAL;
             g_ui.prog_anim += (pct - g_ui.prog_anim) * std::min(1.f, g_dt * 6.f);
@@ -393,20 +619,31 @@ void ui_frame(const vise_draw_api_v1* draw) {
             float bx = R - bw, by = P(42);
             rect(g, bx, by, bw, bh, g_th.panel2, 0.9f, bh * 0.5f);
             if (g_ui.prog_anim > 0.001f) rect(g, bx, by, bw * g_ui.prog_anim, bh, g_th.accent, 0.95f, bh * 0.5f);
+            // плашка «доступно обновление» — небольшая, в правом верхнем углу; клик — в настройки
+            if (update_badge_visible()) {
+                std::string bt = std::string(T("Обновление ", "Update ")) + "v" + update_latest_version();
+                float bwd = mtext(g, bt, 13.f, 1) + P(22), bhd = P(26);
+                float bx2 = bx - P(14) - bwd, by2 = P(9);
+                bool hb = hover(bx2, by2, bwd, bhd);
+                rect(g, bx2, by2, bwd, bhd, g_th.accent, hb ? 0.30f : 0.16f, P(13));
+                outline(g, bx2, by2, bwd, bhd, g_th.accent, hb ? 0.95f : 0.65f, P(13), P(1.1f));
+                text(g, bx2 + P(11), by2 + P(5), bt, 13.f, 1, g_th.accent, 0.98f);
+                if (hb && g_ms.clicked) switch_tab(SETTINGS_TAB);
+            }
         }
         rect(g, P(16), P(66), g.vw - P(32), P(1), g_th.border, 0.8f, 0.f);
 
         // ---- вкладки (с плавно переезжающим выделением) ----
         {
             float y = P(76), h = P(36);
-            static const char* TAB_ICON[10] = {"missions", "weapons", "vehicles", "animals", "collections",
-                                               "robberies", "gyms", "activities", "clothing", "map"};
-            static float tabx[11], tabw[11];
+            static const char* TAB_ICON[11] = {"missions", "weapons", "vehicles", "animals", "collections",
+                                               "robberies", "gyms", "activities", "clothing", "map", "settings"};
+            static float tabx[12], tabw[12];
             static float hx = 0.f, hw = 0.f;
             static bool hinit = false;
             float x = L;
             int nt = 0;
-            for (int t = 1; t <= MAP_TAB; t++) {
+            for (int t = 1; t <= SETTINGS_TAB; t++) {
                 std::string nm = tab_title(t);
                 float tw = mtext(g, nm, 16.f, 1) + P(60);
                 if (x + tw > R + P(4)) break;
@@ -432,6 +669,9 @@ void ui_frame(const vise_draw_api_v1* draw) {
             }
         }
 
+        if (g_ui.tab == SETTINGS_TAB) {
+            settings_page(cc, tnow);
+        } else {
         // ---- строки фильтров ----
         float ychip = P(120), chh = P(30);
         {
@@ -442,18 +682,18 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 x += tw + P(7);
                 return r;
             };
-            if (chip("Пропускаемое", g_ui.f_miss)) { g_ui.f_miss = !g_ui.f_miss; g_ui.vis_dirty = true; }
-            if (chip("Точка невозврата", g_ui.f_ponr)) { g_ui.f_ponr = !g_ui.f_ponr; g_ui.vis_dirty = true; }
-            if (chip("Скрыть выполненные", g_ui.f_hide)) { g_ui.f_hide = !g_ui.f_hide; g_ui.vis_dirty = true; }
-            if (chip("Скрыть невыполненные", g_ui.f_hide_undone)) { g_ui.f_hide_undone = !g_ui.f_hide_undone; g_ui.vis_dirty = true; }
-            if (chip("Ближайшие", g_ui.f_near)) { g_ui.f_near = !g_ui.f_near; g_ui.vis_dirty = true; }
+            if (chip(T("Пропускаемое", "Missable"), g_ui.f_miss)) { g_ui.f_miss = !g_ui.f_miss; g_ui.vis_dirty = true; }
+            if (chip(T("Точка невозврата", "Point of no return"), g_ui.f_ponr)) { g_ui.f_ponr = !g_ui.f_ponr; g_ui.vis_dirty = true; }
+            if (chip(T("Скрыть выполненные", "Hide done"), g_ui.f_hide)) { g_ui.f_hide = !g_ui.f_hide; g_ui.vis_dirty = true; }
+            if (chip(T("Скрыть невыполненные", "Hide undone"), g_ui.f_hide_undone)) { g_ui.f_hide_undone = !g_ui.f_hide_undone; g_ui.vis_dirty = true; }
+            if (chip(T("Ближайшие", "Nearest"), g_ui.f_near)) { g_ui.f_near = !g_ui.f_near; g_ui.vis_dirty = true; }
 
-            if (g_ui.tab != MAP_TAB) {
+            if (g_ui.tab >= 1 && g_ui.tab <= TABS_N) {
                 const CDTab& tb = CD_TABS[g_ui.tab - 1];
                 std::string cur = g_ui.grp[g_ui.tab];
-                std::string lbl = cur.empty() ? "Все группы"
-                    : (cur == "v_who" ? std::string("Только один персонаж")
-                    : cur == "v_uniq" ? std::string("Уникальные предметы")
+                std::string lbl = cur.empty() ? std::string(T("Все группы", "All groups"))
+                    : (cur == "v_who" ? std::string(T("Только один персонаж", "Single protagonist only"))
+                    : cur == "v_uniq" ? std::string(T("Уникальные предметы", "Unique items"))
                     : group_label(g_ui.tab, cur.c_str()));
                 int total = tb.grp_n + (g_ui.tab == 1 ? 2 : 0);
                 if (total > 0) {
@@ -496,15 +736,14 @@ void ui_frame(const vise_draw_api_v1* draw) {
                     x += aw + P(7);
                 }
             }
-            if (chip("Сброс", false)) {
+            if (chip(T("Сброс", "Reset"), false)) {
                 g_ui.f_miss = g_ui.f_ponr = g_ui.f_hide = g_ui.f_hide_undone = g_ui.f_near = false;
                 g_ui.search.clear();
                 g_ui.search_mode = false;
-                if (g_ui.tab != MAP_TAB) g_ui.grp[g_ui.tab].clear();
+                if (g_ui.tab >= 1 && g_ui.tab <= TABS_N) g_ui.grp[g_ui.tab].clear();
                 g_ui.vis_dirty = true;
                 sfx("click");
             }
-            if (chip("Уведомления", g_ui.notif_open)) g_ui.notif_open = !g_ui.notif_open;
         }
 
         // ---- поиск ----
@@ -519,12 +758,12 @@ void ui_frame(const vise_draw_api_v1* draw) {
             icon(g, "search", L + P(10), ysearch + P(9), 19.f, g_th.dim, 0.9f);
             std::string shown = g_ui.search;
             if (g_ui.search_mode && (((int)(tnow * 2.0)) & 1)) shown += "|";
-            if (shown.empty()) text(g, L + P(36), ysearch + P(9), "Поиск…  (Enter или клик; Tab — РУС/EN)", 16.5f, 0, g_th.dim, 0.75f);
+            if (shown.empty()) text(g, L + P(36), ysearch + P(9), T("Поиск…  (Enter или клик; Tab — РУС/EN)", "Search…  (Enter or click; Tab — RU/EN)"), 16.5f, 0, g_th.dim, 0.75f);
             else text(g, L + P(36), ysearch + P(9), shown, 16.5f, 0, g_th.text, 0.98f);
             if (g_ui.search_mode) {
                 text(g, g.vw - L - P(14), ysearch + P(10), g_ui.lang_en ? "EN" : "RU", 15.f, 1, g_th.accent, 0.95f, 2);
             } else if (!g_ui.search.empty()) {
-                text(g, g.vw - L - P(14), ysearch + P(10), std::to_string((int)g_ui.vis.size()) + " найдено", 15.f, 0, g_th.dim, 0.9f, 2);
+                text(g, g.vw - L - P(14), ysearch + P(10), std::to_string((int)g_ui.vis.size()) + T(" найдено", " found"), 15.f, 0, g_th.dim, 0.9f, 2);
             }
         }
 
@@ -542,7 +781,7 @@ void ui_frame(const vise_draw_api_v1* draw) {
 
             float y = yl0;
             int n = (int)g_ui.vis.size();
-            if (n == 0) text(g, g.vw * 0.5f, yl0 + P(50), "Ничего не найдено", 20.f, 1, g_th.dim, 0.9f, 1);
+            if (n == 0) text(g, g.vw * 0.5f, yl0 + P(50), T("Ничего не найдено", "Nothing found"), 20.f, 1, g_th.dim, 0.9f, 1);
             int clamped_scroll = std::max(0, std::min(g_ui.scroll, std::max(0, n - 1)));
             if (clamped_scroll != g_ui.scroll) g_ui.scroll = clamped_scroll;
 
@@ -586,12 +825,13 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 text(g, bx + bs + P(12) + ox, y + P(11), display_name(it), 18.f, dn ? 0 : 1,
                      dn ? g_th.dim : g_th.text, la * (dn ? 0.85f : 1.0f));
 
-                // кнопка развернуть
+                // кнопка развернуть — векторная стрелка-шеврон (вниз = раскрыть, вверх = свернуть)
                 float eb = P(32);
                 float rx = cx + cw - eb - P(10);
                 bool ebh = hover(rx, y + P(7), eb, eb);
                 rect(g, rx, y + P(7), eb, eb, ebh ? g_th.accent : g_th.panel2, ebh ? 0.35f : 0.8f, P(8));
-                icon(g, exp ? "minus" : "plus", rx + P(6), y + P(13), 20.f, ebh ? g_th.text : g_th.accent, 0.95f);
+                chevron(g, rx + eb * 0.5f, y + P(7) + eb * 0.5f, eb * 0.19f, eb * 0.10f, exp,
+                        ebh ? g_th.text : g_th.accent, 0.95f);
                 if (ebh && g_ms.clicked) { if (exp) g_ui.expanded.erase(id); else g_ui.expanded.insert(id); }
 
                 // бейджи
@@ -605,12 +845,12 @@ void ui_frame(const vise_draw_api_v1* draw) {
                     tagx -= P(6);
                 };
                 if (exp) {
-                    if (it.flags & F_PONR) tag("ТОЧКА НЕВОЗВРАТА", g_th.warn);
-                    if (it.flags & F_MISSABLE) tag("ПРОПУСКАЕМОЕ", g_th.orange);
-                    if (it.flags & F_OPT) tag("ПОБОЧНАЯ", g_th.dim);
+                    if (it.flags & F_PONR) tag(T("ТОЧКА НЕВОЗВРАТА", "POINT OF NO RETURN"), g_th.warn);
+                    if (it.flags & F_MISSABLE) tag(T("ПРОПУСКАЕМОЕ", "MISSABLE"), g_th.orange);
+                    if (it.flags & F_OPT) tag(T("ПОБОЧНАЯ", "SIDE"), g_th.dim);
                 } else {
-                    if (it.flags & F_MISSABLE) tag("! ПРОПУСКАЕМОЕ", g_th.orange);
-                    else if (it.flags & F_PONR) tag("ТОЧКА НЕВОЗВРАТА", g_th.warn);
+                    if (it.flags & F_MISSABLE) tag(T("! ПРОПУСКАЕМОЕ", "! MISSABLE"), g_th.orange);
+                    else if (it.flags & F_PONR) tag(T("ТОЧКА НЕВОЗВРАТА", "POINT OF NO RETURN"), g_th.warn);
                 }
 
                 if (exp) {
@@ -619,14 +859,14 @@ void ui_frame(const vise_draw_api_v1* draw) {
                     if (it.ch > 0 || sstr(it.s_grp)[0]) {
                         icon(g, "book", ex, ey + P(1), 16.f, g_th.accent, 0.85f);
                         std::string head;
-                        if (it.ch > 0) head = "Глава " + std::to_string((int)it.ch);
+                        if (it.ch > 0) head = std::string(T("Глава ", "Chapter ")) + std::to_string((int)it.ch);
                         if (sstr(it.s_grp)[0]) { if (!head.empty()) head += " · "; head += group_label(it.tabi, sstr(it.s_grp)); }
                         text(g, ex + P(22), ey, head, 15.f, 0, g_th.accent, 0.9f);
                         ey += P(21);
                     }
                     if (it.who == 'L' || it.who == 'J') {
-                        text(g, ex, ey, it.who == 'L' ? "ТОЛЬКО ЛЮСИЯ — награда/условие за неё"
-                                                       : "ТОЛЬКО ДЖЕЙСОН — награда/условие за него", 15.f, 1, g_th.orange, 0.95f);
+                        text(g, ex, ey, it.who == 'L' ? T("ТОЛЬКО ЛЮСИЯ — награда/условие за неё", "LUCIA ONLY — reward/condition for her")
+                                                       : T("ТОЛЬКО ДЖЕЙСОН — награда/условие за него", "JASON ONLY — reward/condition for him"), 15.f, 1, g_th.orange, 0.95f);
                         ey += P(21);
                     }
                     if (wn[0]) for (auto& l : wrap_text(wn, 92, 4)) { text(g, ex, ey, l, 15.f, 0, g_th.orange, 0.92f); ey += P(21); }
@@ -647,7 +887,7 @@ void ui_frame(const vise_draw_api_v1* draw) {
                         float kx = ex;
                         if (it.x != 0 || it.y != 0) {
                             char cb[96];
-                            snprintf(cb, sizeof cb, "%s: %.0f, %.0f", it.approx ? "≈ район" : "Координаты", it.x, it.y);
+                            snprintf(cb, sizeof cb, "%s: %.0f, %.0f", it.approx ? T("~ район", "~ area") : T("Координаты", "Coords"), it.x, it.y);
                             text(g, kx, ey + P(5), cb, 14.5f, 0, g_th.dim, 0.9f);
                             kx += mtext(g, cb, 14.5f, 0) + P(14);
                             if (button(cc, kx, ey, P(96), P(30), "GPS", false, 14.5f, 1, "gps")) request_waypoint(it);
@@ -693,58 +933,36 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 }
             }
         }
+        } // else: не вкладка «Настройки»
 
         // ---- футер ----
         {
-            std::string info = "Строка " + std::to_string(g_ui.scroll + 1) + " / " + std::to_string((int)g_ui.vis.size()) +
-                               "   ·   ↑↓ PgUp PgDn Home End — прокрутка   ·   ← → — вкладки   ·   Enter — поиск   ·   F3 — закрыть";
+            std::string info;
+            if (g_ui.tab == SETTINGS_TAB) {
+                info = std::string(T("Настройки", "Settings")) + "  ·  v" + MOD_VERSION +
+                       T("   ·   вкладки — стрелки влево/вправо   ·   F3 — закрыть",
+                         "   ·   tabs — Left/Right arrows   ·   F3 — close");
+            } else {
+                info = std::string(T("Строка ", "Row ")) + std::to_string(g_ui.scroll + 1) + " / " + std::to_string((int)g_ui.vis.size()) +
+                       T("   ·   PgUp PgDn Home End — прокрутка   ·   стрелки влево/вправо — вкладки   ·   Enter — поиск   ·   F3 — закрыть",
+                         "   ·   PgUp PgDn Home End — scroll   ·   Left/Right arrows — tabs   ·   Enter — search   ·   F3 — close");
+            }
             text(g, L, g.vh - P(48), info, 13.f, 0, g_th.dim, 0.8f);
-            std::string st = "Авто:  Сюжет: ";
+            std::string st = std::string(T("Авто:  Сюжет: ", "Auto:  Story: "));
             st += g_story_active_text.empty() ? "—" : g_story_active_text;
-            st += "  ·  Нативы: "; st += (g_native_ok ? "да" : "нет");
-            st += "  ·  Позиция: ";
+            st += T("  ·  Нативы: ", "  ·  Natives: "); st += (g_native_ok ? T("да", "yes") : T("нет", "no"));
+            st += T("  ·  Позиция: ", "  ·  Position: ");
             if (g_player_has) { char b[48]; snprintf(b, sizeof b, "%.0f, %.0f", g_px, g_py); st += b; } else st += "—";
             {
-                char b2[200];
-                snprintf(b2, sizeof b2, "  ·  Изучено: жив. %s (%d) / трансп. %s (%d)  ·  Сохранение: %s",
+                char b2[260];
+                snprintf(b2, sizeof b2, T("  ·  Изучено: жив. %s (%d) / трансп. %s (%d)  ·  Сохранение: %s",
+                                          "  ·  Studied: animals %s (%d) / vehicles %s (%d)  ·  Save: %s"),
                          g_disc_prev_a < 0 ? "?" : std::to_string(g_disc_prev_a).c_str(), g_disc_marked_a,
                          g_disc_prev_v < 0 ? "?" : std::to_string(g_disc_prev_v).c_str(), g_disc_marked_v,
-                         g_blob_state == 1 ? ("blob gen " + std::to_string((long long)g_blob_gen)).c_str() : "нет связи");
+                         g_blob_state == 1 ? (std::string("blob gen ") + std::to_string((long long)g_blob_gen)).c_str() : T("нет связи", "no link"));
                 st += b2;
             }
             text(g, L, g.vh - P(26), st, 12.5f, 0, g_th.dim, 0.7f);
-        }
-
-        // ---- панель настроек уведомлений (анимация открытия) ----
-        {
-            static float notif_anim = 0.f;
-            notif_anim += ((g_ui.notif_open ? 1.f : 0.f) - notif_anim) * std::min(1.f, g_dt * 12.f);
-            if (notif_anim > 0.01f) {
-                float na = ease_out(std::min(1.f, notif_anim));
-                float dy = (1.f - na) * P(28);
-                float pw = P(660), ph = P(640);
-                float px = (g.vw - pw) * 0.5f, py = (g.vh - ph) * 0.5f + dy;
-                rect(g, 0, 0, g.vw, g.vh, g_th.bg, 0.55f * na, 0.f);
-                rect(g, px, py, pw, ph, g_th.panel, 0.985f * na, P(14));
-                outline(g, px, py, pw, ph, g_th.accent, 0.6f * na, P(14), P(1.4f));
-                text(g, px + P(26), py + P(18), "Уведомления", 24.f, 2, g_th.text, na);
-                float ry = py + P(70);
-                float ry_unused = 0;
-                (void)ry_unused;
-                auto row = [&](bool& val, const char* label) {
-                    bool h = notif_anim > 0.9f && hover(px + P(26), ry, pw - P(52), P(40));
-                    rect(g, px + P(26), ry, P(28), P(28), val ? g_th.accent : g_th.panel2, (val ? 0.95f : 0.8f) * na, P(7));
-                    outline(g, px + P(26), ry, P(28), P(28), val ? g_th.accent : g_th.border, 0.9f * na, P(7), P(1.4f));
-                    if (val) icon(g, "check", px + P(30), ry + P(4), 20.f, g_th.bg, na);
-                    text(g, px + P(66), ry + P(3), label, 17.f, 0, g_th.text, 0.95f * na);
-                    if (h && g_ms.clicked) { val = !val; sfx("click"); }
-                    ry += P(44);
-                };
-                row(g_ui.notif_master, "Все уведомления");
-                for (int i = 0; i < 10; i++) row(g_ui.notif[i], NLAB[i]);
-                if (notif_anim > 0.8f &&
-                    button(cc, px + pw - P(190), py + ph - P(60), P(164), P(44), "Закрыть", false, 16.f, 1)) g_ui.notif_open = false;
-            }
         }
 
         // ---- свой курсор ----

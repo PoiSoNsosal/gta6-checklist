@@ -52,7 +52,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         const vise::Host api(host);
         if (const auto st = api.check(); st != VISE_OK) return st;
         cd::g_host = api;
-        if (const auto st = vise::fill_info(info, "checklist", "0.8.0-cpp", "gta6"); st != VISE_OK) return st;
+        if (const auto st = vise::fill_info(info, "checklist", cd::MOD_VERSION, "gta6"); st != VISE_OK) return st;
         api.register_tick(&on_tick, nullptr, &g_h_tick);
         if (api.has_overlay_draw()) api.register_hud(&on_hud, nullptr, &g_h_hud);
         if (api.has_keyboard()) api.register_key(&on_key, nullptr, &g_h_key);

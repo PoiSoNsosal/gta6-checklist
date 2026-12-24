@@ -22,6 +22,9 @@ namespace cd {
 
 constexpr int TABS_N   = 9;
 constexpr int MAP_TAB  = 10;
+constexpr int SETTINGS_TAB = 11;     // вкладка «Настройки» (после «Карты»)
+constexpr int N_CATS   = 12;         // категорий уведомлений (0..11)
+constexpr const char* MOD_VERSION = "2.1.0";
 constexpr uint8_t F_MISSABLE = 1, F_PONR = 2, F_OPT = 4;
 
 struct Toast {
@@ -50,7 +53,9 @@ struct UiState {
     double vis_built_at = 0.0;
     bool notif_master = true;
     bool notif_open = false;
-    bool notif[10] = {true, true, true, true, true, true, true, true, true, true};
+    bool notif[N_CATS] = {true, true, true, true, true, true, true, true, true, true, true, true};
+    int  theme_sel = 0;         // 0..N_PALETTES-1
+    bool theme_has_sel = false; // true — палитра выбрана в настройках (перекрывает ini)
 };
 
 extern std::recursive_mutex g_m;
@@ -64,6 +69,9 @@ extern int g_done_total;
 extern int g_tab_done[10];              // 1..TABS_N
 
 extern UiState g_ui;
+
+// Локализация статических строк: T("по-русски", "in English")
+inline const char* T(const char* ru, const char* en) { return g_ui.lang_en ? en : ru; }
 
 extern float g_px, g_py, g_pz;
 extern bool  g_player_has, g_native_ok;
@@ -112,5 +120,17 @@ void ui_frame(const vise_draw_api_v1* draw);
 void autodetect_weapon_key(uint32_t key, const char* name);
 void core_load_state();                   // при init/первом тике
 void core_shutdown_flush();
+
+// v2.1.0: настройки, синк, обновления, экспорт/импорт JSON
+void persist_settings_now();              // сохранить .state (после смены настроек в UI)
+void sync_with_save_manual();             // кнопка «Синхронизировать с сейвом» (отметить/снять по SYNC1)
+void update_check_request(bool manual);   // запустить проверку версии на GitHub (фоновый поток)
+int  update_check_state();                // 0 idle, 1 running, 2 up-to-date, 3 has update, 4 failed
+std::string update_latest_version();      // версия с GitHub (пусто, если нет)
+bool update_badge_visible();              // показывать плашку в меню (есть обновление и уведомление включено)
+std::string export_dir();                 // папка «Документы\GTA6 Checklist»
+bool export_checklist_json(std::string& out_path, int& out_cnt);
+bool import_checklist_json(std::string& in_path, int& out_done, int& out_subs, std::string& out_err);
+std::string json_newest_file();           // самый свежий *.json в папке экспорта (пусто = нет)
 
 } // namespace cd

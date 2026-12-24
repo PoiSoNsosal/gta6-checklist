@@ -3,13 +3,17 @@
 
 #include <windows.h>
 #include <mmsystem.h>
+#include <winhttp.h>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cctype>
+#include <ctime>
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <thread>
+#include <atomic>
 
 namespace cd {
 
@@ -79,12 +83,13 @@ void sfx(const char* name) {
     PlaySoundA(p.c_str(), NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
 }
 
-static const char* NOTIF_KEYS[10] = {"missions", "weapons", "collectibles", "animals", "vehicles",
-                                     "robbery", "nearby_veh", "nearby_ani", "nearby_other", "system"};
+static const char* NOTIF_KEYS[N_CATS] = {"missions", "weapons", "collectibles", "animals", "vehicles",
+                                         "robbery", "nearby_veh", "nearby_ani", "nearby_other", "system",
+                                         "activities", "update"};
 
 static bool notif_ok(int cat) {
     if (!g_ui.notif_master) return false;
-    if (cat < 0 || cat >= 10) return true;
+    if (cat < 0 || cat >= N_CATS) return true;
     return g_ui.notif[cat];
 }
 
@@ -99,13 +104,22 @@ void push_toast(int kind, const std::string& title, std::vector<std::string> lin
 int tab_first(int t) { return CD_TABS[t - 1].first_id; }
 int tab_count(int t) { return CD_TABS[t - 1].count; }
 
+static const char* TAB_EN[11] = {"Missions", "Weapons", "Vehicles", "Animals", "Collections",
+                                 "Robberies", "Gyms", "Activities", "Clothing", "Map", "Settings"};
+
 std::string tab_title(int t) {
-    if (t == MAP_TAB) return "Карта";
+    if (t == MAP_TAB) return T("Карта", "Map");
+    if (t == SETTINGS_TAB) return T("Настройки", "Settings");
     if (t < 1 || t > TABS_N) return "";
+    if (g_ui.lang_en) return TAB_EN[t - 1];
     return sstr(CD_TABS[t - 1].s_ru);
 }
 
 std::string display_name(const CDItem& it) {
+    if (g_ui.lang_en) {
+        const char* en = sstr(it.s_name);
+        if (en[0]) return en;
+    }
     if (it.tabi == 3) return sstr(it.s_name);     // транспорт — оригинал
     const char* ru = sstr(it.s_ru);
     return (ru[0]) ? ru : sstr(it.s_name);
@@ -287,13 +301,17 @@ void core_load_state() {
             size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
             std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-            if (k == "tab") g_ui.tab = std::max(1, std::min(MAP_TAB, atoi(v.c_str())));
+            if (k == "tab") g_ui.tab = std::max(1, std::min(SETTINGS_TAB, atoi(v.c_str())));
             else if (k == "f_miss") g_ui.f_miss = atoi(v.c_str()) != 0;
             else if (k == "f_ponr") g_ui.f_ponr = atoi(v.c_str()) != 0;
             else if (k == "f_hide") g_ui.f_hide = atoi(v.c_str()) != 0;
             else if (k == "f_hide_undone") g_ui.f_hide_undone = atoi(v.c_str()) != 0;
             else if (k == "f_near") g_ui.f_near = atoi(v.c_str()) != 0;
             else if (k == "lang") g_ui.lang_en = (v == "en");
+            else if (k == "theme") {
+                g_ui.theme_sel = atoi(v.c_str());
+                g_ui.theme_has_sel = true;
+            }
             else if (k == "subs") {
                 std::stringstream ss(v); std::string pair;
                 while (std::getline(ss, pair, ',')) {
@@ -322,7 +340,7 @@ void core_load_state() {
             } else if (k == "n_master") {
                 g_ui.notif_master = v != "0" && v != "false";
             } else if (k.rfind("n_", 0) == 0) {
-                for (int i = 0; i < 10; i++)
+                for (int i = 0; i < N_CATS; i++)
                     if (k.substr(2) == NOTIF_KEYS[i]) g_ui.notif[i] = !(v == "0" || v == "false");
             } else if (k == "avail") {
                 split_ints(v, ids);
@@ -354,8 +372,9 @@ static void persist_state_file() {
         f << "f_hide_undone=" << (g_ui.f_hide_undone ? 1 : 0) << "\n";
         f << "f_near=" << (g_ui.f_near ? 1 : 0) << "\n";
         f << "lang=" << (g_ui.lang_en ? "en" : "ru") << "\n";
+        if (g_ui.theme_has_sel) f << "theme=" << g_ui.theme_sel << "\n";
         f << "n_master=" << (g_ui.notif_master ? 1 : 0) << "\n";
-        for (int i = 0; i < 10; i++) if (!g_ui.notif[i]) f << "n_" << NOTIF_KEYS[i] << "=0\n";
+        for (int i = 0; i < N_CATS; i++) if (!g_ui.notif[i]) f << "n_" << NOTIF_KEYS[i] << "=0\n";
         for (int t = 1; t <= TABS_N; t++) {
             if (!g_ui.grp[t].empty()) f << "grp." << t << "=" << g_ui.grp[t] << "\n";
         }
@@ -407,6 +426,11 @@ static void save_all_now() {
     for (int t = 1; t <= TABS_N; t++) g_dirty_tab[t] = false;
     g_subs_dirty = false;
     persist_state_file();
+}
+
+void persist_settings_now() {
+    std::lock_guard<std::recursive_mutex> lk(g_m);
+    if (g_loaded) persist_state_file();
 }
 
 // ---------------------------------------------------------------------------
@@ -683,6 +707,7 @@ void rebuild_vis() {
     std::lock_guard<std::recursive_mutex> lk(g_m);
     g_ui.vis_dirty = false;
     g_ui.vis.clear();
+    if (g_ui.tab == SETTINGS_TAB) { g_ui.scroll = 0; return; }
     std::string qfold = fold_str(g_ui.search.c_str());
     bool is_map = (g_ui.tab == MAP_TAB);
     if (is_map) {
@@ -723,7 +748,7 @@ void rebuild_vis() {
 
 void switch_tab(int t) {
     std::lock_guard<std::recursive_mutex> lk(g_m);
-    t = std::max(1, std::min(MAP_TAB, t));
+    t = std::max(1, std::min(SETTINGS_TAB, t));
     if (t == g_ui.tab) return;
     g_ui.tab = t;
     g_ui.scroll = 0;
@@ -873,9 +898,9 @@ static void story_warn_ponr(const CDItem& it) {
     if (story::warned.count(id)) return;
     story::warned.insert(id);
     std::vector<std::string> lines;
-    if (it.who == 'L') lines.push_back("ТОЛЬКО ЛЮСИЯ — награда/условие за неё!");
-    if (it.who == 'J') lines.push_back("ТОЛЬКО ДЖЕЙСОН — награда/условие за него!");
-    lines.push_back("Миссия: " + display_name(it) + " (глава " + std::to_string((int)it.ch) + ")");
+    if (it.who == 'L') lines.push_back(T("ТОЛЬКО ЛЮСИЯ — награда/условие за неё!", "LUCIA ONLY — reward/condition for her!"));
+    if (it.who == 'J') lines.push_back(T("ТОЛЬКО ДЖЕЙСОН — награда/условие за него!", "JASON ONLY — reward/condition for him!"));
+    lines.push_back(std::string(T("Миссия: ", "Mission: ")) + display_name(it) + T(" (глава ", " (chapter ") + std::to_string((int)it.ch) + ")");
     const char* wn = sstr(it.s_warn);
     if (wn[0]) for (auto& l : wrap_text(wn, 60, 4)) lines.push_back(l);
     std::vector<std::string> missed;
@@ -887,13 +912,13 @@ static void story_warn_ponr(const CDItem& it) {
         }
     }
     if (!missed.empty()) {
-        lines.push_back("Можно потерять (пока не отмечено):");
+        lines.push_back(T("Можно потерять (пока не отмечено):", "Can be lost (not marked yet):"));
         for (auto& s : missed) lines.push_back("  * " + s);
-    } else lines.push_back("Все пропускаемые пункты уже отмечены — можно идти дальше.");
-    push_toast(1, "Точка невозврата: " + display_name(it), lines, 12.0, 0);
+    } else lines.push_back(T("Все пропускаемые пункты уже отмечены — можно идти дальше.", "All missable items are marked — you can go on."));
+    push_toast(1, std::string(T("Точка невозврата: ", "Point of no return: ")) + display_name(it), lines, 12.0, 0);
     if (g_gu_ok && g_gu.available) {
-        g_gu.notice_show(g_gu.ctx, 1 /*toast*/, ("Точка невозврата: " + display_name(it)).c_str(),
-                         "Проверьте пропускаемые пункты в чек-листе (F3)", 0, 8.0f, nullptr, 0, nullptr);
+        g_gu.notice_show(g_gu.ctx, 1 /*toast*/, (std::string(T("Точка невозврата: ", "Point of no return: ")) + display_name(it)).c_str(),
+                         T("Проверьте пропускаемые пункты в чек-листе (F3)", "Check the missable items in the checklist (F3)"), 0, 8.0f, nullptr, 0, nullptr);
     }
 }
 
@@ -901,16 +926,16 @@ static void story_notify_available(const CDItem& it) {
     if (g_avail_notified.count(it.id)) return;
     g_avail_notified.insert(it.id);
     std::vector<std::string> lines;
-    lines.push_back("Глава " + std::to_string((int)it.ch) + " · " + group_label(1, sstr(it.s_grp)));
-    if (it.flags & F_MISSABLE) lines.push_back("ПРОПУСКАЕМАЯ: доступна только сейчас — не откладывайте!");
-    if (it.flags & F_PONR) lines.push_back("Точка невозврата: после неё часть контента пропадёт.");
-    if (it.who == 'L') lines.push_back("ТОЛЬКО ЛЮСИЯ — иначе уникальной награды не будет!");
-    else if (it.who == 'J') lines.push_back("ТОЛЬКО ДЖЕЙСОН — иначе уникальной награды не будет!");
+    lines.push_back(std::string(T("Глава ", "Chapter ")) + std::to_string((int)it.ch) + " · " + group_label(1, sstr(it.s_grp)));
+    if (it.flags & F_MISSABLE) lines.push_back(T("ПРОПУСКАЕМАЯ: доступна только сейчас — не откладывайте!", "MISSABLE: available only now — don't delay!"));
+    if (it.flags & F_PONR) lines.push_back(T("Точка невозврата: после неё часть контента пропадёт.", "Point of no return: after it some content is lost."));
+    if (it.who == 'L') lines.push_back(T("ТОЛЬКО ЛЮСИЯ — иначе уникальной награды не будет!", "LUCIA ONLY — otherwise the unique reward is lost!"));
+    else if (it.who == 'J') lines.push_back(T("ТОЛЬКО ДЖЕЙСОН — иначе уникальной награды не будет!", "JASON ONLY — otherwise the unique reward is lost!"));
     const char* wn = sstr(it.s_warn);
     if (wn[0]) for (auto& l : wrap_text(wn, 60, 4)) lines.push_back(l);
     const char* wh = sstr(it.s_where);
     if (wh[0]) for (auto& l : wrap_text(wh, 60, 2)) lines.push_back(l);
-    push_toast(2, "Доступна миссия: " + display_name(it), lines, 10.0, 0);
+    push_toast(2, std::string(T("Доступна миссия: ", "Mission available: ")) + display_name(it), lines, 10.0, 0);
     if ((it.flags & (F_MISSABLE | F_PONR)) || it.who == 'L' || it.who == 'J' || wn[0]) story_warn_ponr(it);
 }
 
@@ -956,8 +981,8 @@ static void poll_story(double dt) {
             if (mit != story::item_by_idx.end() && !g_done[mit->second]) {
                 int id = mit->second;
                 set_done(id, true);
-                push_toast(2, "Миссия пройдена: " + display_name(item(id)),
-                           {"Глава " + std::to_string((int)item(id).ch), "Отмечено автоматически по сюжету"}, 8.0, 0);
+                push_toast(2, std::string(T("Миссия пройдена: ", "Mission completed: ")) + display_name(item(id)),
+                           {std::string(T("Глава ", "Chapter ")) + std::to_string((int)item(id).ch), T("Отмечено автоматически по сюжету", "Marked automatically by story progress")}, 8.0, 0);
             }
         }
     }
@@ -977,47 +1002,77 @@ static void poll_story(double dt) {
 }
 
 // ---------------------------------------------------------------------------
-// рядом находки
+// рядом находки — ГЛОБАЛЬНЫЙ скан (все вкладки, кроме «Миссий»), а не только открытая
 // ---------------------------------------------------------------------------
-static int near_cursor = 1, near_tab = 0;
+static std::vector<uint16_t> g_near_ids;
+static size_t near_cursor = 0;
 static std::unordered_map<int, double> near_notified;
 static const double NEAR_CD = 60.0;
 
-static void scan_nearby() {
-    if (!g_player_has) return;
-    int tab = g_ui.tab;
-    if (tab == 1 || tab == MAP_TAB) return;
-    if (near_tab != tab) { near_tab = tab; near_cursor = 1; }
-    int fst = tab_first(tab), cnt = tab_count(tab);
-    if (cnt == 0) return;
-    if (near_cursor > cnt) near_cursor = 1;
-    int stop = std::min(cnt, near_cursor + 120);
-    double now = now_sec();
-    for (int i = near_cursor; i <= stop; i++) {
-        int id = fst + i - 1;
+static float near_radius(int tab) {
+    switch (tab) {
+        case 2: return 20.0f;   // оружие
+        case 3: return 26.0f;   // транспорт
+        case 4: return 32.0f;   // животные
+        case 5: return 15.0f;   // коллекции (карточки, фламинго и т.д.)
+        case 6: return 24.0f;   // ограбления
+        case 9: return 12.0f;   // одежда
+        default: return 20.0f;  // спортзалы / испытания / прочее
+    }
+}
+
+static void near_build() {
+    g_near_ids.clear();
+    g_near_ids.reserve(4096);
+    for (int id = 1; id <= CD_TOTAL; id++) {
         const CDItem& it = item(id);
         if (it.flags & 0x80) continue;
+        if (it.tabi < 1 || it.tabi > TABS_N) continue;
+        if (it.tabi == 1) continue;              // миссии — отдельно (mission_warn_step)
+        if (it.x == 0 && it.y == 0) continue;    // без координат подсказать нечего
+        g_near_ids.push_back((uint16_t)id);
+    }
+    log_line("nearby: candidates " + std::to_string(g_near_ids.size()));
+}
+
+static void scan_nearby() {
+    if (!g_player_has) return;
+    static bool built = false;
+    if (!built) { built = true; near_build(); }
+    size_t n = g_near_ids.size();
+    if (n == 0) return;
+    const int CHUNK = 96;                  // кандидатов за один тик
+    double now = now_sec();
+    for (int k = 0; k < CHUNK; k++) {
+        if (near_cursor >= n) near_cursor = 0;
+        int id = g_near_ids[near_cursor++];
+        const CDItem& it = item(id);
         if (g_done[id]) continue;
         auto nt = near_notified.find(id);
         if (nt != near_notified.end() && (now - nt->second) < NEAR_CD) continue;
-        if (it.x == 0 && it.y == 0) continue;
         float dx = it.x - g_px, dy = it.y - g_py;
-        float rad = 8.0f;
-        if (tab == 2) rad = 18.0f; else if (tab == 3) rad = 22.0f; else if (tab == 4) rad = 25.0f;
-        if (dx * dx + dy * dy <= rad * rad) {
-            near_notified[id] = now;
-            std::vector<std::string> tl;
-            if (it.flags & F_MISSABLE) tl.push_back("ПРОПУСКАЕМОЕ: заберите сейчас, иначе пропадёт!");
-            if (it.flags & F_PONR) tl.push_back("ТОЧКА НЕВОЗВРАТА: после неё можно потерять часть контента!");
-            tl.push_back("Категория: " + tab_title(tab) + " · " + group_label(tab, sstr(it.s_grp)));
-            tl.push_back("Оригинал: " + std::string(sstr(it.s_name)));
-            char coords[64]; snprintf(coords, sizeof coords, "Координаты: %.0f, %.0f", it.x, it.y);
-            tl.push_back(coords);
-            int near_cat = (tab == 3) ? 6 : (tab == 4) ? 7 : 8;   // nearby_veh / nearby_ani / nearby_other
-            push_toast(2, (it.approx ? "Рядом (примерный район): " : "Рядом находка: ") + display_name(it), tl, 8.0, near_cat);
+        float d2 = dx * dx + dy * dy;
+        float rad = near_radius(it.tabi);
+        if (d2 > rad * rad) continue;
+        near_notified[id] = now;
+        int tab = it.tabi;
+        std::vector<std::string> tl;
+        if (it.flags & F_MISSABLE) tl.push_back(T("ПРОПУСКАЕМОЕ: заберите сейчас, иначе пропадёт!", "MISSABLE: grab it now or it is gone!"));
+        if (it.flags & F_PONR) tl.push_back(T("ТОЧКА НЕВОЗВРАТА: после неё можно потерять часть контента!", "POINT OF NO RETURN: after it some content can be lost!"));
+        tl.push_back(std::string(T("Категория: ", "Category: ")) + tab_title(tab) + " · " + group_label(tab, sstr(it.s_grp)));
+        tl.push_back(std::string(T("Оригинал: ", "Original: ")) + sstr(it.s_name));
+        {
+            char cb[96];
+            snprintf(cb, sizeof cb, "%s: %.0f, %.0f", T("Координаты", "Coords"), it.x, it.y);
+            tl.push_back(cb);
+            snprintf(cb, sizeof cb, "%s: %.0f %s", T("Расстояние", "Distance"), std::sqrt(d2), T("м", "m"));
+            tl.push_back(cb);
         }
+        int near_cat = (tab == 3) ? 6 : (tab == 4) ? 7 : 8;   // nearby_veh / nearby_ani / nearby_other
+        std::string title = std::string(it.approx ? T("Рядом (примерный район): ", "Nearby (approx. area): ")
+                                                  : T("Рядом находка: ", "Nearby find: ")) + display_name(it);
+        push_toast(2, title, tl, 8.0, near_cat);
     }
-    near_cursor = stop + 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -1029,18 +1084,18 @@ static std::unordered_map<int, double> mw_cd;
 
 static void mission_warning(const CDItem& it) {
     std::vector<std::string> lines;
-    if (it.who == 'L') lines.push_back("ТОЛЬКО ЛЮСИЯ — иначе уникальной награды не будет!");
-    if (it.who == 'J') lines.push_back("ТОЛЬКО ДЖЕЙСОН — иначе уникальной награды не будет!");
-    if (it.flags & F_PONR) lines.push_back("Точка невозврата: после старта часть контента пропадёт.");
+    if (it.who == 'L') lines.push_back(T("ТОЛЬКО ЛЮСИЯ — иначе уникальной награды не будет!", "LUCIA ONLY — otherwise the unique reward is lost!"));
+    if (it.who == 'J') lines.push_back(T("ТОЛЬКО ДЖЕЙСОН — иначе уникальной награды не будет!", "JASON ONLY — otherwise the unique reward is lost!"));
+    if (it.flags & F_PONR) lines.push_back(T("Точка невозврата: после старта часть контента пропадёт.", "Point of no return: after the start some content is lost."));
     const char* wn = sstr(it.s_warn);
     if (wn[0]) for (auto& l : wrap_text(wn, 60, 5)) lines.push_back(l);
-    if (it.ux != 0 || it.uy != 0) lines.push_back("Координаты предмета — в карточке (F3, Миссии, «+») и кнопка GPS.");
-    std::string title = "Миссия: " + display_name(it);
-    if (it.who == 'L') title += " · ТОЛЬКО ЛЮСИЯ";
-    else if (it.who == 'J') title += " · ТОЛЬКО ДЖЕЙСОН";
+    if (it.ux != 0 || it.uy != 0) lines.push_back(T("Координаты предмета — в карточке (F3, Миссии, «+») и кнопка GPS.", "Item coords are in the card (F3, Missions, «+») plus the GPS button."));
+    std::string title = std::string(T("Миссия: ", "Mission: ")) + display_name(it);
+    if (it.who == 'L') title += T(" · ТОЛЬКО ЛЮСИЯ", " · LUCIA ONLY");
+    else if (it.who == 'J') title += T(" · ТОЛЬКО ДЖЕЙСОН", " · JASON ONLY");
     push_toast(1, title, lines, 14.0, 0);
     if (g_gu_ok && g_gu.available) {
-        g_gu.notice_show(g_gu.ctx, 1, title.c_str(), "Прочитайте предупреждение: награда может пропасть (F3)", 0, 8.0f, nullptr, 0, nullptr);
+        g_gu.notice_show(g_gu.ctx, 1, title.c_str(), T("Прочитайте предупреждение: награда может пропасть (F3)", "Read the warning: the reward can be lost (F3)"), 0, 8.0f, nullptr, 0, nullptr);
     }
 }
 
@@ -1094,9 +1149,9 @@ static void mission_warn_step(double dt) {
         extra_cd[k] = now;
         std::vector<std::string> lines;
         for (auto& l : wrap_text(en.warn, 62, 6)) lines.push_back(l);
-        push_toast(1, "Событие: " + std::string(en.name), lines, 16.0, 0);
+        push_toast(1, std::string(T("Событие: ", "Event: ")) + en.name, lines, 16.0, 0);
         if (g_gu_ok && g_gu.available) {
-            g_gu.notice_show(g_gu.ctx, 1, en.name, "Событие 1 главы: заберите шляпу капитана (F3 — подробности)", 0, 8.0f, nullptr, 0, nullptr);
+            g_gu.notice_show(g_gu.ctx, 1, en.name, T("Событие 1 главы: заберите шляпу капитана (F3 — подробности)", "Chapter 1 event: grab the captain's hat (F3 for details)"), 0, 8.0f, nullptr, 0, nullptr);
         }
     }
 }
@@ -1164,18 +1219,19 @@ static void robbery_stat_scan(double dt) {
         bool hit = g_all || (g_tills && (strstr(nm, "асса") || strstr(nm, "итрин"))) || (g_safes && strstr(nm, "ейф")) || (g_vaults && strstr(nm, "ранилищ"));
         if (hit && !g_sub[bi.subs_first + si - 1]) { set_sub(best, si, true); subs_n++; }
     }
-    push_toast(2, "Автоотмечено (ограбление): " + display_name(bi), {"Игра засчитала рост стата Rob*"}, 7.0, 5);
+    push_toast(2, std::string(T("Автоотмечено (ограбление): ", "Auto-marked (robbery): ")) + display_name(bi), {T("Игра засчитала рост стата Rob*", "Game counted a Rob* stat increase")}, 7.0, 5);
 }
 
 // ---------------------------------------------------------------------------
 // испытания / спортзалы / коллекции — правила по статам
 // ---------------------------------------------------------------------------
 struct ActRule {
-    const char* b; const char* i; const char* s; const char* tab; // grp: список групп через '|' ("" = все)
+    const char* b; const char* i; const char* s; const char* tab; // grp: список групп через '|' ("", все)
     const char* grp; float rad;
     uint32_t bh, ih, sh;
     std::vector<int> items;
     int32_t prev; bool has_prev;
+    int cat = 10;               // категория уведомлений (оружие 1, коллекции 2, транспорт 4, прочее 10)
 };
 
 static std::vector<ActRule> g_rules;
@@ -1214,6 +1270,10 @@ static void act_init() {
         r.ih = r.i ? joaat(r.i) : 0;
         r.sh = r.s ? joaat(r.s) : g_scope_story;
         r.prev = 0; r.has_prev = false;
+        if (strcmp(r.tab, "weapons") == 0) r.cat = 1;
+        else if (strcmp(r.tab, "vehicles") == 0) r.cat = 4;
+        else if (strcmp(r.tab, "collections") == 0) r.cat = 2;
+        else r.cat = 10;
         int tb = tab_by_code(r.tab);
         if (!tb) continue;
         int f = tab_first(tb), c = tab_count(tb);
@@ -1268,8 +1328,8 @@ static void act_scan(double dt) {
             snprintf(buf, sizeof buf, "act: autodetect '%s' id=%d d=%dm grow=%s+%d", sstr(item(best).s_name), best,
                       (int)std::sqrt(best_d2), r.b, (int)d);
             log_line(buf);
-            push_toast(2, "Автоотмечено: " + display_name(item(best)),
-                       {std::string("Стат: ") + r.b + " +" + std::to_string(d)}, 7.0, -1);
+            push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(best)),
+                       {std::string(T("Стат: ", "Stat: ")) + r.b + " +" + std::to_string(d)}, 7.0, r.cat);
         } else if (v < r.prev) {
             r.prev = v;
         }
@@ -1313,7 +1373,7 @@ static void wardrobe_scan_step(double dt) {
             wd_mark_t = 0.0;
             int id = wd_queue.front(); wd_queue.erase(wd_queue.begin());
             if (id && !g_done[id]) set_done(id, true);
-            if (wd_queue.empty()) push_toast(2, "Гардероб: покупки отмечены", {"Автоотметка по гардеробу"}, 6.0, 9);
+            if (wd_queue.empty()) push_toast(2, T("Гардероб: покупки отмечены", "Wardrobe: purchases marked"), {T("Автоотметка по гардеробу", "Auto-marked from the wardrobe")}, 6.0, 9);
         }
     }
 }
@@ -1335,7 +1395,7 @@ void autodetect_weapon_key(uint32_t key, const char* name) {
     char buf[200];
     snprintf(buf, sizeof buf, "autodetect: weapon '%s' id=%d key=0x%08X (%s)", sstr(item(id).s_name), id, key, name ? name : "");
     log_line(buf);
-    push_toast(2, "Автоотмечено: " + display_name(item(id)), {"Оружие есть в инвентаре"}, 5.0, 1);
+    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(id)), {T("Оружие есть в инвентаре", "Weapon is in the inventory")}, 5.0, 1);
 }
 
 static void weapon_scan_step(double dt) {
@@ -1408,7 +1468,7 @@ static void autodetect_collectible(uint32_t h) {
     char buf[220];
     snprintf(buf, sizeof buf, "autodetect: collectible '%s' id=%d hash=0x%08X cat=%s", sstr(item(id).s_name), id, h, cat ? cat->code : "?");
     log_line(buf);
-    push_toast(2, "Автоотмечено: " + display_name(item(id)), {"Коллектабл найден в игре — " + std::string(cat ? cat->ru : "коллекция")}, 5.0, 2);
+    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(id)), {std::string(T("Коллектабл найден в игре — ", "Collectible found in game — ")) + std::string(cat ? cat->ru : T("коллекция", "collectible"))}, 5.0, 2);
 }
 
 static void cby_mark_near(CatState& cat, int delta) {
@@ -1422,7 +1482,7 @@ static void cby_mark_near(CatState& cat, int delta) {
     }
     if (!best) return;
     set_done(best, true);
-    push_toast(2, "Автоотмечено: " + display_name(item(best)), {"Найден в игре — " + std::string(cat.ru)}, 6.0, 2);
+    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(best)), {std::string(T("Найден в игре — ", "Found in game — ")) + std::string(cat.ru)}, 6.0, 2);
 }
 
 static void collectable_scan_step(double dt) {
@@ -1523,8 +1583,8 @@ static bool disc_resolve(char kind) {
         int id = it->second.first;
         if (g_done[id]) continue;
         set_done(id, true);
-        push_toast(2, "Автоотмечено: " + display_name(item(id)),
-                   {kind == 'a' ? "Животное изучено (бинокль / прицел)" : "Транспорт просканирован (WAiNK)"}, 5.0, kind == 'a' ? 3 : 4);
+        push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(id)),
+                   {kind == 'a' ? T("Животное изучено (бинокль / прицел)", "Animal studied (binoculars / scope)") : T("Транспорт просканирован (WAiNK)", "Vehicle scanned (WAiNK)")}, 5.0, kind == 'a' ? 3 : 4);
         log_line(std::string("autodetect: ") + (kind == 'a' ? "animal " : "vehicle ") + sstr(item(id).s_name) + " id=" + std::to_string(id));
         return true;
     }
@@ -1572,25 +1632,30 @@ static void disc_scan_step(double dt) {
 static double sync_timer = 0.0;
 static std::string sync_seen;
 
-static void sync_poll_step(double dt) {
-    if (g_blob_state != 1) return;
-    sync_timer += dt;
-    if (sync_timer < 0.4) return;
-    sync_timer = 0.0;
+static std::string sync_payload_path() {
     static std::string path;
     if (path.empty()) {
         char buf[MAX_PATH]; DWORD n = GetEnvironmentVariableA("LOCALAPPDATA", buf, MAX_PATH);
-        if (!n || n >= MAX_PATH) return;
-        path = std::string(buf) + "\\VISE\\custom_menu_cmd.json";
+        if (n && n < MAX_PATH) path = std::string(buf) + "\\VISE\\custom_menu_cmd.json";
     }
+    return path;
+}
+
+static bool sync_read_payload(std::string& raw) {
+    std::string path = sync_payload_path();
+    if (path.empty()) return false;
     std::ifstream f(path, std::ios::binary);
-    if (!f) return;
-    std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-    if (raw.empty() || raw == sync_seen) return;
-    sync_seen = raw;
-    if (raw.compare(0, 6, "SYNC1|") != 0) return;
-    int na = 0, nv = 0, nc = 0, nm = 0;
-    static bool g_sync_recon = false;
+    if (!f) return false;
+    raw.assign((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return raw.size() > 6 && raw.compare(0, 6, "SYNC1|") == 0;
+}
+
+struct SyncResult { int na = 0, nv = 0, nc = 0, nm = 0, ra = 0, rv = 0; };
+
+// Разбирает SYNC1 и отмечает всё перечисленное (a/v/c/m). recon=true — дополнительно снимает
+// лишние отметки животных/транспорта, которых НЕТ в списках сейва (v_standout не трогаем).
+static SyncResult sync_apply(const std::string& raw, bool recon) {
+    SyncResult res;
     std::unordered_set<int> sa, sv;
     size_t pos = 6;
     while (pos < raw.size()) {
@@ -1613,41 +1678,77 @@ static void sync_poll_step(double dt) {
                 if (!g_done[id]) { set_done(id, true); cnt++; }
             }
         }
-        if (k == 'a') na += cnt; else if (k == 'v') nv += cnt; else if (k == 'm') nm += cnt; else nc += cnt;
+        if (k == 'a') res.na += cnt; else if (k == 'v') res.nv += cnt; else if (k == 'm') res.nm += cnt; else res.nc += cnt;
     }
-
-    // Сверка: снимаем отметки животных/транспорта, которых НЕТ в списках сейва (не изучено в игре).
-    if (!g_sync_recon && !sa.empty()) {
-        g_sync_recon = true;
+    if (recon) {
         int ta = tab_by_code("animals"), tv = tab_by_code("vehicles");
-        int ra = 0, rv = 0;
         if (ta) {
             int f = tab_first(ta), c = tab_count(ta);
             for (int id = f; id < f + c; id++)
-                if (g_done[id] && !sa.count(id)) { set_done(id, false); ra++; }
+                if (g_done[id] && !sa.count(id)) { set_done(id, false); res.ra++; }
         }
         if (tv) {
             int f = tab_first(tv), c = tab_count(tv);
             for (int id = f; id < f + c; id++) {
                 if (!g_done[id] || sv.count(id)) continue;
                 if (strcmp(sstr(item(id).s_grp), "v_standout") == 0) continue;   // standout — не из Studied
-                set_done(id, false); rv++;
+                set_done(id, false); res.rv++;
             }
         }
-        if (ra + rv > 0) {
-            log_line("сверка с сейвом: снято лишних отметок — животные " + std::to_string(ra) + ", транспорт " + std::to_string(rv));
-            push_toast(0, "Сверка с сейвом",
-                       {"Сняты отметки того, что в игре не изучено: животные " + std::to_string(ra) + ", транспорт " + std::to_string(rv)}, 9.0, -1);
-        }
     }
-    log_line("sync: из сейва получено (+" + std::to_string(na) + " животных, +" + std::to_string(nv) +
-             " транспорта, +" + std::to_string(nc) + " покупок, +" + std::to_string(nm) + " миссий), ящик " +
+    return res;
+}
+
+static void sync_poll_step(double dt) {
+    if (g_blob_state != 1) return;
+    sync_timer += dt;
+    if (sync_timer < 0.4) return;
+    sync_timer = 0.0;
+    std::string raw;
+    if (!sync_read_payload(raw)) return;
+    if (raw == sync_seen) return;
+    sync_seen = raw;
+    static bool g_sync_recon = false;
+    bool recon = !g_sync_recon && raw.find("a=") != std::string::npos;
+    if (recon) g_sync_recon = true;
+    SyncResult r = sync_apply(raw, recon);
+    if (recon && (r.ra + r.rv > 0)) {
+        log_line("сверка с сейвом: снято лишних отметок — животные " + std::to_string(r.ra) + ", транспорт " + std::to_string(r.rv));
+        push_toast(0, T("Сверка с сейвом", "Save reconciliation"),
+                   {std::string(T("Сняты отметки того, что в игре не изучено: животные ", "Cleared marks not studied in game: animals ")) +
+                    std::to_string(r.ra) + T(", транспорт ", ", vehicles ") + std::to_string(r.rv)}, 9.0, -1);
+    }
+    log_line("sync: из сейва получено (+" + std::to_string(r.na) + " животных, +" + std::to_string(r.nv) +
+             " транспорта, +" + std::to_string(r.nc) + " покупок, +" + std::to_string(r.nm) + " миссий), ящик " +
              std::to_string(raw.size()) + " байт");
-    if (na + nv + nc + nm > 0) {
-        push_toast(2, "Синхронизация с сейвом",
-                   {"Отмечено: животные +" + std::to_string(na) + ", транспорт +" + std::to_string(nv) +
-                    ", покупки +" + std::to_string(nc) + ", миссии +" + std::to_string(nm)}, 6.0, 9);
+    if (r.na + r.nv + r.nc + r.nm > 0) {
+        push_toast(2, T("Синхронизация с сейвом", "Sync with save"),
+                   {std::string(T("Отмечено: животные +", "Marked: animals +")) + std::to_string(r.na) + T(", транспорт +", ", vehicles +") + std::to_string(r.nv) +
+                    T(", покупки +", ", purchases +") + std::to_string(r.nc) + T(", миссии +", ", missions +") + std::to_string(r.nm)}, 6.0, 9);
     }
+}
+
+// Кнопка «Синхронизировать с сейвом» в настройках: применить SYNC1 заново и полностью сверить —
+// что в сейве есть, но не отмечено → отметить; что отмечено, но в сейве не изучено → снять.
+void sync_with_save_manual() {
+    std::lock_guard<std::recursive_mutex> lk(g_m);
+    std::string raw;
+    if (!sync_read_payload(raw)) {
+        log_line("sync manual: нет payload");
+        push_toast(1, T("Синхронизация с сейвом", "Sync with save"),
+                   {T("Нет данных сейва: проверьте, что save_sync запущен и в игре есть сохранение.",
+                      "No save data: make sure save_sync is running and the game has a save.")}, 9.0, 9);
+        return;
+    }
+    sync_seen = raw;
+    SyncResult r = sync_apply(raw, true);
+    int added = r.na + r.nv + r.nc + r.nm, removed = r.ra + r.rv;
+    log_line("sync manual: добавлено " + std::to_string(added) + ", снято " + std::to_string(removed) +
+             " (животные +" + std::to_string(r.na) + "/-" + std::to_string(r.ra) + ", транспорт +" + std::to_string(r.nv) + "/-" + std::to_string(r.rv) +
+             ", покупки +" + std::to_string(r.nc) + ", миссии +" + std::to_string(r.nm) + ")");
+    push_toast(2, T("Синхронизация с сейвом", "Sync with save"),
+               {std::string(T("Отмечено: +", "Marked: +")) + std::to_string(added) +
+                T("  ·  снято лишних: ", "  ·  removed: ") + std::to_string(removed)}, 9.0, 9);
 }
 
 // ---------------------------------------------------------------------------
@@ -1658,7 +1759,7 @@ static WpReq g_wp;
 
 void request_waypoint(const CDItem& it) {
     std::lock_guard<std::recursive_mutex> lk(g_m);
-    if (it.x == 0 && it.y == 0) { push_toast(0, "Нет координат", {"У этого пункта нет координат на карте."}, 4.0, 9); return; }
+    if (it.x == 0 && it.y == 0) { push_toast(0, T("Нет координат", "No coordinates"), {T("У этого пункта нет координат на карте.", "This item has no map coordinates.")}, 4.0, 9); return; }
     g_wp.on = true; g_wp.clear = false; g_wp.x = it.x; g_wp.y = it.y; g_wp.approx = it.approx != 0;
     g_wp.title = display_name(it);
     sfx("gps");
@@ -1666,7 +1767,7 @@ void request_waypoint(const CDItem& it) {
 
 void request_waypoint_shop(const CDItem& it) {
     std::lock_guard<std::recursive_mutex> lk(g_m);
-    if (CD_SHOPS_N == 0) { push_toast(0, "Нет магазинов", {"Координаты Ammu-Nation не загружены."}, 4.0, 9); return; }
+    if (CD_SHOPS_N == 0) { push_toast(0, T("Нет магазинов", "No shops"), {T("Координаты Ammu-Nation не загружены.", "Ammu-Nation coordinates are not loaded.")}, 4.0, 9); return; }
     float px = g_player_has ? g_px : 0.f, py = g_player_has ? g_py : 0.f;
     int best = 0; double bd = 0;
     for (int i = 0; i < CD_SHOPS_N; i++) {
@@ -1686,12 +1787,12 @@ void request_waypoint_clear() {
 static void apply_waypoint() {
     if (!g_wp.on) return;
     WpReq wp = g_wp; g_wp.on = false;
-    if (!g_native_ok) { push_toast(1, "GPS недоступен", {"Нативы VISE не отвечают."}, 4.0, 9); return; }
+    if (!g_native_ok) { push_toast(1, T("GPS недоступен", "GPS unavailable"), {T("Нативы VISE не отвечают.", "VISE natives are not answering.")}, 4.0, 9); return; }
     if (wp.clear) {
         vise::NativeCall nc{};
         if (g_host.invoke_native(nhash("MAP::SET_WAYPOINT_OFF"), nc) == VISE_OK) {
             log_line("waypoint cleared");
-            push_toast(0, "Маршрут снят", {}, 3.0, 9);
+            push_toast(0, T("Маршрут снят", "Waypoint cleared"), {}, 3.0, 9);
         }
         return;
     }
@@ -1701,11 +1802,300 @@ static void apply_waypoint() {
         char buf[200];
         snprintf(buf, sizeof buf, "waypoint -> %s (%.1f, %.1f)", wp.title.c_str(), wp.x, wp.y);
         log_line(buf);
-        push_toast(0, "Маршрут установлен: " + wp.title,
-                   {wp.approx ? "Точка примерная (район)" : "Координаты: " + std::to_string((int)wp.x) + ", " + std::to_string((int)wp.y)}, 5.0, 9);
+        push_toast(0, std::string(T("Маршрут установлен: ", "Waypoint set: ")) + wp.title,
+                   {wp.approx ? T("Точка примерная (район)", "Point is approximate (area)")
+                              : std::string(T("Координаты: ", "Coords: ")) + std::to_string((int)wp.x) + ", " + std::to_string((int)wp.y)}, 5.0, 9);
     } else {
-        push_toast(1, "Не удалось поставить маршрут", {}, 5.0, 9);
+        push_toast(1, T("Не удалось поставить маршрут", "Could not set waypoint"), {}, 5.0, 9);
     }
+}
+
+// ---------------------------------------------------------------------------
+// проверка обновлений на GitHub (WinHTTP, фоновый поток)
+// ---------------------------------------------------------------------------
+static std::atomic<int> g_upd_state{0};        // 0 idle, 1 running, 2 up-to-date, 3 has update, 4 failed
+static std::atomic<bool> g_upd_stop{false};
+static std::mutex g_upd_m;
+static std::string g_upd_remote;
+static bool g_upd_toast_done = false;
+static bool g_upd_manual = false;
+static bool g_upd_manual_answered = false;
+static double g_upd_start_delay = 0.0;
+static bool g_upd_started = false;
+static bool g_upd_ok_logged = false;
+
+int update_check_state() { return g_upd_state.load(); }
+
+std::string update_latest_version() {
+    std::lock_guard<std::mutex> lk(g_upd_m);
+    return g_upd_remote;
+}
+
+bool update_badge_visible() {
+    if (g_upd_state.load() != 3) return false;
+    return g_ui.notif_master && g_ui.notif[11];
+}
+
+static void parse_ver3(const std::string& s, int out[3]) {
+    out[0] = out[1] = out[2] = 0;
+    int idx = 0; long cur = 0; bool has = false;
+    for (char c : s) {
+        if (c >= '0' && c <= '9') { cur = cur * 10 + (c - '0'); has = true; }
+        else if (c == '.') { if (idx < 3) out[idx++] = (int)cur; cur = 0; has = false; }
+        else { if (has && idx < 3) out[idx++] = (int)cur; has = false; cur = 0; if (idx > 0) break; }
+    }
+    if (has && idx < 3) out[idx] = (int)cur;
+}
+
+static bool version_is_newer(const std::string& remote, const std::string& cur) {
+    int a[3], b[3];
+    parse_ver3(remote, a); parse_ver3(cur, b);
+    for (int i = 0; i < 3; i++) { if (a[i] != b[i]) return a[i] > b[i]; }
+    return false;
+}
+
+static void update_fetch_thread() {
+    std::string remote;
+    int result = 4;
+    HINTERNET hS = nullptr, hC = nullptr, hR = nullptr;
+    DWORD acc = WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
+#ifdef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+    acc = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
+#endif
+    std::wstring ua = L"GTA6Checklist/";
+    for (const char* p = MOD_VERSION; *p; ++p) ua.push_back((wchar_t)(unsigned char)*p);
+    hS = WinHttpOpen(ua.c_str(), acc, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hS) goto done;
+    WinHttpSetTimeouts(hS, 5000, 5000, 8000, 8000);
+    hC = WinHttpConnect(hS, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hC) goto done;
+    hR = WinHttpOpenRequest(hC, L"GET", L"/repos/PoiSoNsosal/gta6-checklist/releases/latest",
+                            nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hR) goto done;
+    WinHttpAddRequestHeaders(hR, L"Accept: application/vnd.github+json", (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD);
+    if (!WinHttpSendRequest(hR, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
+    if (!WinHttpReceiveResponse(hR, nullptr)) goto done;
+    {
+        DWORD status = 0, sz = sizeof(status);
+        if (!WinHttpQueryHeaders(hR, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX)) goto done;
+        if (status != 200) goto done;
+        std::string body;
+        for (;;) {
+            DWORD avail = 0;
+            if (!WinHttpQueryDataAvailable(hR, &avail) || avail == 0) break;
+            if (avail > 65536) avail = 65536;
+            std::string chunk(avail, '\0');
+            DWORD read = 0;
+            if (!WinHttpReadData(hR, &chunk[0], avail, &read) || read == 0) break;
+            chunk.resize(read);
+            body += chunk;
+            if (body.size() > (1u << 20)) break;
+        }
+        size_t p = body.find("\"tag_name\"");
+        if (p != std::string::npos) {
+            p = body.find(':', p);
+            if (p != std::string::npos) {
+                size_t q1 = body.find('"', p);
+                if (q1 != std::string::npos) {
+                    size_t q2 = body.find('"', q1 + 1);
+                    if (q2 != std::string::npos && q2 > q1 + 1) {
+                        remote = body.substr(q1 + 1, q2 - q1 - 1);
+                        if (!remote.empty() && (remote[0] == 'v' || remote[0] == 'V')) remote.erase(0, 1);
+                        result = version_is_newer(remote, MOD_VERSION) ? 3 : 2;
+                    }
+                }
+            }
+        }
+    }
+done:
+    if (hR) WinHttpCloseHandle(hR);
+    if (hC) WinHttpCloseHandle(hC);
+    if (hS) WinHttpCloseHandle(hS);
+    {
+        std::lock_guard<std::mutex> lk(g_upd_m);
+        g_upd_remote = remote;
+    }
+    g_upd_state.store(result);
+}
+
+void update_check_request(bool manual) {
+    int st = g_upd_state.load();
+    if (st == 1) return;
+    if (g_upd_stop.load()) return;
+    g_upd_state.store(1);
+    if (manual) { g_upd_manual = true; g_upd_manual_answered = false; }
+    std::thread(update_fetch_thread).detach();
+    log_line("update: check started");
+}
+
+static void update_tick(double step) {
+    if (!g_native_ok) return;
+    if (!g_upd_started) {
+        g_upd_start_delay += step;
+        if (g_upd_start_delay >= 2.5) { g_upd_started = true; update_check_request(false); }
+        return;
+    }
+    int st = g_upd_state.load();
+    if (st == 3 && !g_upd_toast_done) {
+        g_upd_toast_done = true;
+        std::string ver = update_latest_version();
+        log_line("update: доступна новая версия v" + ver + " (установлена v" + std::string(MOD_VERSION) + ")");
+        push_toast(0, std::string(T("Доступно обновление мода: ", "Mod update available: ")) + "v" + ver,
+                   {std::string(T("Установлена версия ", "Installed version: ")) + MOD_VERSION + T("  ·  новая: ", "  ·  new: ") + "v" + ver,
+                    T("Скачать: github.com/PoiSoNsosal/gta6-checklist/releases/latest", "Download: github.com/PoiSoNsosal/gta6-checklist/releases/latest")}, 10.0, 11);
+    }
+    if (st == 2 && !g_upd_ok_logged) {
+        g_upd_ok_logged = true;
+        log_line("update: у вас последняя версия (v" + std::string(MOD_VERSION) + ")");
+    }
+    if (g_upd_manual && !g_upd_manual_answered && (st == 2 || st == 3 || st == 4)) {
+        g_upd_manual_answered = true;
+        std::string ver = update_latest_version();
+        if (st == 2) push_toast(0, T("Обновлений нет", "No updates"), {std::string(T("Установлена последняя версия: v", "You have the latest version: v")) + MOD_VERSION}, 6.0, 11);
+        else if (st == 3) push_toast(2, T("Доступно обновление", "Update available"), {std::string(T("Новая версия: v", "New version: v")) + ver + T(" (у вас v", " (you have v") + MOD_VERSION + ")"}, 8.0, 11);
+        else push_toast(1, T("Не удалось проверить обновления", "Update check failed"), {T("Нет связи с github.com — попробуйте позже", "Cannot reach github.com — try again later")}, 6.0, 11);
+        g_upd_manual = false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// экспорт / импорт чек-листа в .json  (папка «Документы\GTA6 Checklist»)
+// ---------------------------------------------------------------------------
+std::string export_dir() {
+    char buf[MAX_PATH] = {0};
+    DWORD n = GetEnvironmentVariableA("USERPROFILE", buf, MAX_PATH);
+    std::string home = (n && n < MAX_PATH) ? std::string(buf) : std::string("C:\\Users\\user");
+    return home + "\\Documents\\GTA6 Checklist";
+}
+
+std::string json_newest_file() {
+    std::string dir = export_dir();
+    std::string pat = dir + "\\*.json";
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pat.c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return "";
+    std::string best; ULARGE_INTEGER best_t{};
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        ULARGE_INTEGER t;
+        t.LowPart = fd.ftLastWriteTime.dwLowDateTime;
+        t.HighPart = fd.ftLastWriteTime.dwHighDateTime;
+        if (best.empty() || t.QuadPart > best_t.QuadPart) { best = fd.cFileName; best_t = t; }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    if (best.empty()) return "";
+    return dir + "\\" + best;
+}
+
+bool export_checklist_json(std::string& out_path, int& out_cnt) {
+    std::lock_guard<std::recursive_mutex> lk(g_m);
+    std::string dir = export_dir();
+    size_t sl0 = dir.find_last_of('\\');
+    if (sl0 != std::string::npos) CreateDirectoryA(dir.substr(0, sl0).c_str(), nullptr);
+    CreateDirectoryA(dir.c_str(), nullptr);
+    SYSTEMTIME st; GetLocalTime(&st);
+    char name[80];
+    snprintf(name, sizeof name, "checklist_%04d%02d%02d_%02d%02d%02d.json",
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    out_path = dir + "\\" + name;
+    std::string tmp = out_path + ".tmp";
+    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    char ts[40]; snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    int nd = 0, ns = 0;
+    for (int id = 1; id <= CD_TOTAL; id++) if (g_done[id]) nd++;
+    for (int k = 0; k < CD_NSUB; k++) if (g_sub[k]) ns++;
+    f << "{\n";
+    f << "  \"app\": \"GTA6 Checklist\",\n";
+    f << "  \"format\": 1,\n";
+    f << "  \"version\": \"" << MOD_VERSION << "\",\n";
+    f << "  \"exported\": \"" << ts << "\",\n";
+    f << "  \"total\": " << CD_TOTAL << ",\n";
+    f << "  \"visible\": " << CD_VISIBLE_TOTAL << ",\n";
+    f << "  \"done_total\": " << nd << ",\n";
+    f << "  \"subs_total\": " << ns << ",\n";
+    f << "  \"done\": [";
+    bool first = true;
+    for (int id = 1; id <= CD_TOTAL; id++) if (g_done[id]) { if (!first) f << ", "; first = false; f << id; }
+    f << "],\n  \"subs\": [";
+    first = true;
+    for (int id = 1; id <= CD_TOTAL; id++) {
+        const CDItem& it = item(id);
+        for (int k = 0; k < it.subs_n; k++)
+            if (g_sub[it.subs_first + k]) { if (!first) f << ", "; first = false; f << "\"" << id << ":" << (k + 1) << "\""; }
+    }
+    f << "]\n}\n";
+    f.close();
+    if (!MoveFileExA(tmp.c_str(), out_path.c_str(), MOVEFILE_REPLACE_EXISTING)) return false;
+    out_cnt = nd;
+    return true;
+}
+
+bool import_checklist_json(std::string& in_path, int& out_done, int& out_subs, std::string& out_err) {
+    std::lock_guard<std::recursive_mutex> lk(g_m);
+    in_path = json_newest_file();
+    if (in_path.empty()) { out_err = "no file"; return false; }
+    std::ifstream f(in_path, std::ios::binary);
+    if (!f) { out_err = "open"; return false; }
+    std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    size_t dp = raw.find("\"done\"");
+    if (dp == std::string::npos) { out_err = "format"; return false; }
+    size_t lb = raw.find('[', dp);
+    if (lb == std::string::npos) { out_err = "format"; return false; }
+    size_t rb = raw.find(']', lb);
+    if (rb == std::string::npos) { out_err = "format"; return false; }
+    std::vector<int> ids;
+    {
+        int cur = -1;
+        for (size_t i = lb + 1; i < rb; i++) {
+            char c = raw[i];
+            if (c >= '0' && c <= '9') { if (cur < 0) cur = 0; cur = cur * 10 + (c - '0'); }
+            else if (cur >= 0) { ids.push_back(cur); cur = -1; }
+        }
+        if (cur >= 0) ids.push_back(cur);
+    }
+    std::vector<std::pair<int,int>> subs;
+    size_t sp = raw.find("\"subs\"");
+    if (sp != std::string::npos) {
+        size_t l2 = raw.find('[', sp);
+        size_t r2 = l2 == std::string::npos ? std::string::npos : raw.find(']', l2);
+        if (l2 != std::string::npos && r2 != std::string::npos) {
+            size_t i = l2 + 1;
+            while (i < r2) {
+                if (raw[i] == '"') {
+                    size_t e = raw.find('"', i + 1);
+                    if (e == std::string::npos || e > r2) break;
+                    std::string tok = raw.substr(i + 1, e - i - 1);
+                    size_t col = tok.find(':');
+                    if (col != std::string::npos) subs.push_back({atoi(tok.substr(0, col).c_str()), atoi(tok.substr(col + 1).c_str())});
+                    i = e + 1;
+                } else i++;
+            }
+        }
+    }
+    std::fill(g_done.begin(), g_done.end(), 0);
+    std::fill(g_sub.begin(), g_sub.end(), 0);
+    for (int id : ids) if (id >= 1 && id <= CD_TOTAL) g_done[id] = 1;
+    int nsub = 0;
+    for (auto& pr : subs) {
+        if (pr.first < 1 || pr.first > CD_TOTAL || pr.second < 1) continue;
+        const CDItem& it = item(pr.first);
+        if (pr.second <= it.subs_n) {
+            int k = it.subs_first + pr.second - 1;
+            if (!g_sub[k]) { g_sub[k] = 1; nsub++; }
+        }
+    }
+    for (int t = 1; t <= TABS_N; t++) g_dirty_tab[t] = true;
+    g_subs_dirty = true;
+    g_blob_dirty = true;
+    merge_dupes();
+    recount_all();
+    g_ui.vis_dirty = true;
+    out_done = g_done_total;
+    out_subs = nsub;
+    log_line("import json: " + in_path + " -> " + std::to_string(out_done) + " отметок, " + std::to_string(nsub) + " подзадач");
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1782,7 +2172,7 @@ void core_tick(double dt_raw) {
     if (g_scope_story == 0) g_scope_story = joaat("Story000");
     if (!g_ready_logged) {
         g_ready_logged = true;
-        log_line("ready: " + std::to_string(CD_VISIBLE_TOTAL) + " visible items (" + std::to_string(CD_TOTAL) +
+        log_line(std::string("ready: v") + MOD_VERSION + " — " + std::to_string(CD_VISIBLE_TOTAL) + " visible items (" + std::to_string(CD_TOTAL) +
                  " total, " + std::to_string(CD_DUPMAP_N) + " dupes merged) in " + std::to_string(TABS_N) + " tabs, " +
                  std::to_string(CD_NSUB) + " sub-bits (F3 — меню)");
     }
@@ -1803,6 +2193,7 @@ void core_tick(double dt_raw) {
     if (!g_ui.open) { scan_nearby(); mission_warn_step(step); }
     apply_waypoint();
     update_search_control();
+    update_tick(step);
     tick_toasts(step);
 
     g_save_timer += step;
@@ -1813,6 +2204,7 @@ void core_tick(double dt_raw) {
 
 void core_shutdown_flush() {
     std::lock_guard<std::recursive_mutex> lk(g_m);
+    g_upd_stop.store(true);
     if (g_ui_paused) {
         vise::NativeCall ts{};
         ts.push_f32(1.0f);

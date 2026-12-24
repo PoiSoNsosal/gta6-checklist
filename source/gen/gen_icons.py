@@ -158,6 +158,39 @@ def draw_lock(d):
     d.rectangle((23, 29, 25, 35), fill=0)
 
 
+def draw_settings(d):
+    # шестерёнка: 8 зубцов + кольцо + отверстие
+    import math
+    for k in range(8):
+        a = k * math.pi / 4.0
+        x1, y1 = 24 + math.cos(a) * 9, 24 + math.sin(a) * 9
+        x2, y2 = 24 + math.cos(a) * 17, 24 + math.sin(a) * 17
+        d.line((x1, y1, x2, y2), fill=255, width=6)
+        r = 3.4
+        d.ellipse((x2 - r, y2 - r, x2 + r, y2 + r), fill=255)
+    d.ellipse((24 - 13, 24 - 13, 24 + 13, 24 + 13), fill=255)
+    d.ellipse((24 - 5.5, 24 - 5.5, 24 + 5.5, 24 + 5.5), fill=0)
+
+
+def draw_github(d):
+    # git-ветка: три узла и линии (ссылка на GitHub)
+    d.ellipse((7, 6, 19, 18), outline=255, width=3)
+    d.ellipse((7, 30, 19, 42), outline=255, width=3)
+    d.ellipse((29, 13, 41, 25), outline=255, width=3)
+    d.line((13, 19, 13, 29), fill=255, width=3)
+    d.line((13, 25, 24, 25), fill=255, width=3)
+    d.line((24, 25, 30, 21), fill=255, width=3)
+
+
+def draw_globe(d):
+    # глобус (ссылка на сайт)
+    d.ellipse((9, 9, 39, 39), outline=255, width=3)
+    d.ellipse((17, 9, 31, 39), outline=255, width=3)
+    d.line((9, 24, 39, 24), fill=255, width=3)
+    d.line((12, 15, 36, 15), fill=255, width=3)
+    d.line((12, 33, 36, 33), fill=255, width=3)
+
+
 ICONS = {
     'missions': draw_missions, 'weapons': draw_weapons, 'vehicles': draw_vehicles,
     'animals': draw_animals, 'collections': draw_collections, 'robberies': draw_robberies,
@@ -165,6 +198,7 @@ ICONS = {
     'map': draw_map, 'check': draw_check, 'gps': draw_gps, 'star': draw_star,
     'warn': draw_warn, 'search': draw_search, 'book': draw_book, 'plus': draw_plus,
     'minus': draw_minus, 'chevron': draw_chevron, 'lock': draw_lock,
+    'settings': draw_settings, 'github': draw_github, 'globe': draw_globe,
 }
 
 names = list(ICONS.keys())
@@ -191,7 +225,7 @@ for i, name in enumerate(names):
     sheet.paste(im2, (i * S, 0), im2)
 sheet.save(os.path.join(OUT_PNG, '_sheet.png'))
 
-with open(OUT_CPP, 'w', encoding='utf-8', newline='\n') as f:
+with open(os.path.join(OUT_CPP), 'w', encoding='utf-8', newline='\n') as f:
     f.write('// Сгенерировано gen/gen_icons.py: RGBA 48x48 (белый глиф + альфа), тинт через draw_canvas.\n')
     f.write('#include "icons_data.h"\n\n')
     for name in names:
@@ -205,12 +239,37 @@ with open(OUT_CPP, 'w', encoding='utf-8', newline='\n') as f:
         f.write('  {"%s", ICON_%s, %d, %d},\n' % (name, name, S, S))
     f.write('};\nconst int CD_ICONS_N = %d;\n' % len(names))
 
+    # ---- атлас: все иконки в одну строку, вокруг каждой 2px прозрачного поля ----
+    PAD = 2
+    CELL = S + PAD * 2
+    atlas_w, atlas_h = CELL * len(names), CELL
+    atlas = Image.new('L', (atlas_w, atlas_h), 0)
+    for i, name in enumerate(names):
+        im = Image.open(os.path.join(OUT_PNG, name + '.png'))
+        atlas.paste(im, (i * CELL + PAD, PAD))
+    atlas.save(os.path.join(OUT_PNG, '_atlas.png'))
+    rgba_atlas = bytearray()
+    apx = atlas.load()
+    for y in range(atlas_h):
+        for x in range(atlas_w):
+            rgba_atlas.extend((255, 255, 255, apx[x, y]))
+    f.write('\n// Атлас иконок: CELL x CELL на иконку (48 + 2px поля), одна строка. Один canvas на все иконки.\n')
+    f.write('const unsigned char ICON_ATLAS[%d] = {\n' % len(rgba_atlas))
+    for i in range(0, len(rgba_atlas), 48):
+        f.write(','.join(str(b) for b in rgba_atlas[i:i + 48]) + ',\n')
+    f.write('};\n')
+    f.write('const int CD_ATLAS_W = %d;\nconst int CD_ATLAS_H = %d;\nconst int CD_ATLAS_CELL = %d;\n' % (atlas_w, atlas_h, CELL))
+
 with open(os.path.join(ROOT, 'src', 'icons_data.h'), 'w', encoding='utf-8', newline='\n') as f:
     f.write('''// Сгенерировано gen/gen_icons.py. НЕ РЕДАКТИРОВАТЬ.
 #pragma once
 struct CDIconDef { const char* name; const unsigned char* rgba; int w, h; };
 extern const CDIconDef CD_ICONS[];
 extern const int CD_ICONS_N;
+extern const unsigned char ICON_ATLAS[];   // RGBA8, CD_ATLAS_W x CD_ATLAS_H
+extern const int CD_ATLAS_W;
+extern const int CD_ATLAS_H;
+extern const int CD_ATLAS_CELL;            // клетка атласа (48 + 2*2 поля)
 ''')
 
 print('icons:', len(names), '->', OUT_PNG)

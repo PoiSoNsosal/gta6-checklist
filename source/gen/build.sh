@@ -9,6 +9,6 @@ mkdir -p build
 "$GXX" -std=c++20 -O2 -shared -static \
   -I "$INC" -I src \
   src/checklist_data.cpp src/icons_data.cpp src/core.cpp src/ui.cpp src/entry.cpp \
-  -o build/checklist.asi -lwinmm \
+  -o build/checklist.asi -lwinmm -lwinhttp -lshell32 \
   "$@"
 ls -la build/checklist.asi
