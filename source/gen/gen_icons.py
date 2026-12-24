@@ -239,26 +239,31 @@ with open(os.path.join(OUT_CPP), 'w', encoding='utf-8', newline='\n') as f:
         f.write('  {"%s", ICON_%s, %d, %d},\n' % (name, name, S, S))
     f.write('};\nconst int CD_ICONS_N = %d;\n' % len(names))
 
-    # ---- атлас: все иконки в одну строку, вокруг каждой 2px прозрачного поля ----
+    # ---- атлас: сетка COLS x ROWS, вокруг каждой иконки 2px прозрачного поля ----
+    # ВАЖНО: VISE-оверлей: kMaxLiveCanvasDim = 1024, kMaxLiveCanvasPixels = 1M → одна строка 23*52=1196 НЕ создаётся
+    # (create_canvas вернул 0 — все иконки пропали в 2.1.0). Держим атлас в 1024x1024.
     PAD = 2
     CELL = S + PAD * 2
-    atlas_w, atlas_h = CELL * len(names), CELL
+    COLS = 12
+    ROWS = (len(names) + COLS - 1) // COLS
+    atlas_w, atlas_h = COLS * CELL, ROWS * CELL
+    assert atlas_w <= 1024 and atlas_h <= 1024 and atlas_w * atlas_h <= 1024 * 1024, 'atlas exceeds VISE live canvas limits'
     atlas = Image.new('L', (atlas_w, atlas_h), 0)
     for i, name in enumerate(names):
         im = Image.open(os.path.join(OUT_PNG, name + '.png'))
-        atlas.paste(im, (i * CELL + PAD, PAD))
+        atlas.paste(im, ((i % COLS) * CELL + PAD, (i // COLS) * CELL + PAD))
     atlas.save(os.path.join(OUT_PNG, '_atlas.png'))
     rgba_atlas = bytearray()
     apx = atlas.load()
     for y in range(atlas_h):
         for x in range(atlas_w):
             rgba_atlas.extend((255, 255, 255, apx[x, y]))
-    f.write('\n// Атлас иконок: CELL x CELL на иконку (48 + 2px поля), одна строка. Один canvas на все иконки.\n')
+    f.write('\n// Атлас иконок: сетка %d x %d клеток по %dpx (48 + 2px поля), иконка i: col=i%%%d, row=i/%d. Один canvas на все иконки.\n' % (COLS, ROWS, CELL, COLS, COLS))
     f.write('const unsigned char ICON_ATLAS[%d] = {\n' % len(rgba_atlas))
     for i in range(0, len(rgba_atlas), 48):
         f.write(','.join(str(b) for b in rgba_atlas[i:i + 48]) + ',\n')
     f.write('};\n')
-    f.write('const int CD_ATLAS_W = %d;\nconst int CD_ATLAS_H = %d;\nconst int CD_ATLAS_CELL = %d;\n' % (atlas_w, atlas_h, CELL))
+    f.write('const int CD_ATLAS_W = %d;\nconst int CD_ATLAS_H = %d;\nconst int CD_ATLAS_CELL = %d;\nconst int CD_ATLAS_COLS = %d;\n' % (atlas_w, atlas_h, CELL, COLS))
 
 with open(os.path.join(ROOT, 'src', 'icons_data.h'), 'w', encoding='utf-8', newline='\n') as f:
     f.write('''// Сгенерировано gen/gen_icons.py. НЕ РЕДАКТИРОВАТЬ.
@@ -266,10 +271,11 @@ with open(os.path.join(ROOT, 'src', 'icons_data.h'), 'w', encoding='utf-8', newl
 struct CDIconDef { const char* name; const unsigned char* rgba; int w, h; };
 extern const CDIconDef CD_ICONS[];
 extern const int CD_ICONS_N;
-extern const unsigned char ICON_ATLAS[];   // RGBA8, CD_ATLAS_W x CD_ATLAS_H
+extern const unsigned char ICON_ATLAS[];   // RGBA8, CD_ATLAS_W x CD_ATLAS_H (сетка CD_ATLAS_COLS)
 extern const int CD_ATLAS_W;
 extern const int CD_ATLAS_H;
 extern const int CD_ATLAS_CELL;            // клетка атласа (48 + 2*2 поля)
+extern const int CD_ATLAS_COLS;            // число клеток в строке атласа (остальное — следующие строки)
 ''')
 
 print('icons:', len(names), '->', OUT_PNG)

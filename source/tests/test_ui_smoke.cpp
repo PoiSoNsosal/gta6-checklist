@@ -32,7 +32,15 @@ static void VISE_CALL f_measure_px(void*, vise_str_view_t t, float sz, int32_t, 
 static void VISE_CALL f_grad(void*, float, float, float, float, float, float, float, float, float, float, float, float, int32_t) { g_calls_draw++; }
 static void VISE_CALL f_push(void*, float, float, float, float) { g_clip++; }
 static void VISE_CALL f_pop(void*) { g_clip--; if (g_clip < 0) { printf("CLIP UNDERFLOW!\n"); } }
-static uint32_t VISE_CALL f_create(void*, uint32_t w, uint32_t h) { g_canvas_created++; printf("create_canvas %ux%u\n", w, h); return 100u + (uint32_t)g_canvas_created; }
+static uint32_t VISE_CALL f_create(void*, uint32_t w, uint32_t h) {
+    // как в VISE-оверлее: kMaxLiveCanvasDim = 1024, kMaxLiveCanvasPixels = 1M
+    if (w == 0 || h == 0 || w > 1024 || h > 1024 || (uint64_t)w * h > 1024ull * 1024ull) {
+        printf("create_canvas REJECTED %ux%u (VISE: max 1024x1024 / 1M px)\n", w, h);
+        return 0;
+    }
+    g_canvas_created++; printf("create_canvas %ux%u\n", w, h);
+    return 100u + (uint32_t)g_canvas_created;
+}
 static int32_t VISE_CALL f_update(void*, uint32_t, const uint8_t*, size_t len, uint32_t stride) {
     printf("update_canvas len=%zu stride=%u\n", len, stride); return 1;
 }

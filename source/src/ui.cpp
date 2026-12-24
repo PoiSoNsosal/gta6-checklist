@@ -173,10 +173,17 @@ static void icons_ensure(const G& g) {
     g_icons_tried = true;
     if (g.d->size < offsetof(vise_draw_api_v1, destroy_canvas) + sizeof(void*) ||
         g.d->create_canvas == nullptr || g.d->update_canvas == nullptr || g.d->draw_canvas == nullptr) return;
+    // ВАЖНО: оверлей VISE режет live-canvas'ы по kMaxLiveCanvasDim = 1024 и 1M пикселей
+    // (атлас 1196x52 в 2.1.0 не создался → все иконки пропали). Атлас — сетка 12x2 (624x104).
     uint32_t id = g.d->create_canvas(g.d->ctx, (uint32_t)CD_ATLAS_W, (uint32_t)CD_ATLAS_H);
-    if (!id) return;
+    if (!id) {
+        log_line("icons: create_canvas(" + std::to_string(CD_ATLAS_W) + "x" + std::to_string(CD_ATLAS_H) + ") failed — иконок не будет");
+        return;
+    }
     if (g.d->update_canvas(g.d->ctx, id, ICON_ATLAS, (size_t)CD_ATLAS_W * CD_ATLAS_H * 4, (uint32_t)CD_ATLAS_W * 4) != 0)
         g_atlas_canvas = id;
+    else
+        log_line("icons: update_canvas failed");
 }
 
 static void icon(const G& g, const char* name, float x, float y, float sz, const float c[3], float a) {
@@ -187,8 +194,10 @@ static void icon(const G& g, const char* name, float x, float y, float sz, const
     if (spx < 1.0f) return;
     float k = spx / 48.0f;                // масштаб: клетка атласа 52px → 52*k
     float pad = 2.0f * k;                 // поля 2px с каждой стороны клетки
-    float ax = x - (float)(i * CD_ATLAS_CELL) * k - pad;
-    float ay = y - pad;
+    int cols = CD_ATLAS_COLS > 0 ? CD_ATLAS_COLS : 1;
+    int col = i % cols, row = i / cols;
+    float ax = x - (float)(col * CD_ATLAS_CELL) * k - pad;
+    float ay = y - (float)(row * CD_ATLAS_CELL) * k - pad;
     bool clip = g.d->size >= offsetof(vise_draw_api_v1, pop_clip_rect) + sizeof(void*) &&
                 g.d->push_clip_rect != nullptr && g.d->pop_clip_rect != nullptr;
     if (clip) g.d->push_clip_rect(g.d->ctx, x, y, spx, spx);
@@ -605,9 +614,10 @@ void ui_frame(const vise_draw_api_v1* draw) {
         const float L = P(26), R = g.vw - P(26);
 
         // ---- заголовок ----
-        text(g, L, P(12), "GTA 6 · НАСТОЯЩИЕ 100%", 30.f, 2, g_th.text, 1.0f);
         {
-            float tw = mtext(g, "GTA 6 · НАСТОЯЩИЕ 100%", 30.f, 2);
+            const char* ttl = T("GTA 6 · НАСТОЯЩИЕ 100%", "GTA 6 · TRUE 100%");
+            text(g, L, P(12), ttl, 30.f, 2, g_th.text, 1.0f);
+            float tw = mtext(g, ttl, 30.f, 2);
             text(g, L + tw + P(12), P(25), T("чек-лист", "checklist"), 16.f, 0, g_th.dim, 0.9f);
         }
         {
@@ -851,6 +861,11 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 } else {
                     if (it.flags & F_MISSABLE) tag(T("! ПРОПУСКАЕМОЕ", "! MISSABLE"), g_th.orange);
                     else if (it.flags & F_PONR) tag(T("ТОЧКА НЕВОЗВРАТА", "POINT OF NO RETURN"), g_th.warn);
+                    if (it.flags & F_OPT) tag(T("ПОБОЧНАЯ", "SIDE"), g_th.dim);
+                    if (it.ch > 0) {
+                        std::string cl = std::string(T("Глава ", "Chapter ")) + std::to_string((int)it.ch);
+                        tag(cl.c_str(), g_th.accent);
+                    }
                 }
 
                 if (exp) {
@@ -860,7 +875,12 @@ void ui_frame(const vise_draw_api_v1* draw) {
                         icon(g, "book", ex, ey + P(1), 16.f, g_th.accent, 0.85f);
                         std::string head;
                         if (it.ch > 0) head = std::string(T("Глава ", "Chapter ")) + std::to_string((int)it.ch);
-                        if (sstr(it.s_grp)[0]) { if (!head.empty()) head += " · "; head += group_label(it.tabi, sstr(it.s_grp)); }
+                        const char* gc = sstr(it.s_grp);
+                        if (gc[0]) {
+                            // группа-глава (s1..s9 == номер главы) не дублируем: «Глава 1», а не «Глава 1 · Глава 1»
+                            bool chgrp = (gc[0] == 's' && gc[1] >= '1' && gc[1] <= '9' && gc[2] == 0 && (gc[1] - '0') == it.ch);
+                            if (!chgrp) { std::string gl = group_label(it.tabi, gc); if (!head.empty()) head += " · "; head += gl; }
+                        }
                         text(g, ex + P(22), ey, head, 15.f, 0, g_th.accent, 0.9f);
                         ey += P(21);
                     }

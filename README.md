@@ -1,4 +1,4 @@
-# GTA 6 · «Настоящие 100 %» — чек-лист для VISE (v2.1.0, C++)
+# GTA 6 · «Настоящие 100 %» — чек-лист для VISE (v2.1.1, C++)
 
 Внутриигровой полноэкранный чек-лист для **GTA VI** (билд 1.0.2.1, одиночная игра под **VODKA** / larp):
 всё, что нужно для настоящих 100 %, включая пропускаемое.
@@ -102,7 +102,7 @@ draw-API VISE и работает без ImGui.
 
 ## Установка
 
-1. Скачайте [`dist/gta6-checklist-v2.1.0.zip`](dist/gta6-checklist-v2.1.0.zip) (или архив из [Releases](../../releases)) и распакуйте.
+1. Скачайте [`dist/gta6-checklist-v2.1.1.zip`](dist/gta6-checklist-v2.1.1.zip) (или архив из [Releases](../../releases)) и распакуйте.
 2. Запустите **`install.bat`** и укажите папку VODKA (где `vodka.exe`; по умолчанию `D:\Games\vodka`).
    Скрипт скопирует:
    - `plugins\checklist.asi` → `<VODKA>\plugins\`
@@ -148,7 +148,7 @@ docs/banner.png, docs/icon.png — баннер 1280×720 и иконка 256×2
 docs/gallery/               — 16:9-картики галереи для PortWatch (собирает gen_docs_gallery.py)
 docs/screenshots/             — скриншоты для README
 source/                       — исходники C++ (src/), генераторы (gen/) и смоук-тест (tests/)
-dist/gta6-checklist-v2.1.0.zip — готовый архив
+dist/gta6-checklist-v2.1.1.zip — готовый архив
 ```
 
 ## Сборка из исходников
@@ -160,7 +160,7 @@ dist/gta6-checklist-v2.1.0.zip — готовый архив
 вкладок, поиска, экспорта/импорта JSON и проверки обновлений).
 
 Офлайн-проверка: `vise-sdk-host.exe source/build/checklist.asi` →
-`cpp port initialized`, `ready: v2.1.0 — 8269 visible items (8781 total, 512 dupes merged) in 9 tabs, 429 sub-bits`,
+`cpp port initialized`, `ready: v2.1.1 — 8269 visible items (8781 total, 512 dupes merged) in 9 tabs, 429 sub-bits`,
 `act: init rule set (20 rules)`, чистый shutdown.
 
 ## Что изменилось

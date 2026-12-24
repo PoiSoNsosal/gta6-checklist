@@ -125,8 +125,70 @@ std::string display_name(const CDItem& it) {
     return (ru[0]) ? ru : sstr(it.s_name);
 }
 
+// Английские названия групп (code -> EN): в базе у групп только ru-строка.
+struct GroupEn { const char* code; const char* en; };
+static const GroupEn GROUP_EN[] = {
+    // missions
+    {"s1", "Chapter 1"}, {"s2", "Chapter 2"}, {"s3", "Chapter 3"}, {"s4", "Chapter 4"}, {"s5", "Chapter 5"},
+    {"side", "Side missions"},
+    // weapons
+    {"w_unique", "Unique weapons"}, {"w_base", "Base weapons"},
+    // vehicles
+    {"v_standout", "Standout (kits)"}, {"v_other", "Other"},
+    // animals
+    {"a_birds", "Birds"}, {"a_fishing", "Fish (fishing)"}, {"a_hunting", "Game (hunting)"},
+    {"a_hunting_rare", "Rare (hunting)"}, {"a_cats_dogs", "Cats & dogs"}, {"a_aquatic", "Aquatic"},
+    {"a_mammals", "Mammals"}, {"a_reptiles_amphibians", "Reptiles & amphibians"}, {"a_other", "Other"},
+    // collections: карты
+    {"card-los-santos-panic", "Cards · Los Santos Panic"}, {"card-los-santos-pounders", "Cards · Los Santos Pounders"},
+    {"card-nine1nine", "Cards · Nine1Nine"}, {"card-vice-city-club-de-futbol", "Cards · Vice City Club De Fútbol"},
+    {"card-delights", "Cards · Delights"}, {"card-legends-of-ratface", "Cards · The Legends of Ratface"},
+    {"card-los-santos-corkers", "Cards · Los Santos Corkers"}, {"card-jack-of-hearts", "Cards · Jack of Hearts"},
+    {"card-vice-city-narcos", "Cards · Vice City Narcos"}, {"card-vice-city-manatees", "Cards · Vice City Manatees"},
+    {"card-backyard-wrestling", "Cards · Backyard Wrestling"}, {"card-ed-comics", "Cards · Ed Comics"},
+    {"card-liberty-city-swingers", "Cards · Liberty City Swingers"}, {"card-liberty-city-penetrators", "Cards · Liberty City Penetrators"},
+    {"card-liberty-city-wrath", "Cards · Liberty City Wrath"}, {"card-right-wing", "Cards · Right Wing: America's Hero"},
+    {"card-americas-next-top-hooker", "Cards · America's Next Top Hooker"}, {"card-vice-city-flamingos", "Cards · Vice City Flamingos"},
+    // collections: прочее
+    {"c_mag", "Magazines & books"}, {"c_comics", "Comics"}, {"c_bookswap", "Book swap"},
+    {"c_treasure", "Kenton's treasures"}, {"c_shipwreck", "Kenton's dive sites"}, {"c_underwater", "Underwater finds"},
+    {"c_waink_cur", "WAiNK: curios"}, {"c_waink_land", "WAiNK: landmarks"}, {"c_waink_scul", "WAiNK: sculptures"},
+    {"c_waink_peewee", "WAiNK: Peewee billboards"}, {"c_waink_tag", "WAiNK: No Flusher tags"},
+    {"c_medit", "Meditations"}, {"c_flamingo", "Cocaine flamingos"}, {"c_playlist", "Unique playlists"},
+    {"c_watch", "Watches (styles)"}, {"c_stylemag", "Tattoo mags (styles)"}, {"c_doubloon", "Doubloons"},
+    {"c_bottle", "Messages in bottles"}, {"c_ahol", "Ahol street art"}, {"c_murals", "1010 murals"}, {"c_meteor", "Meteorites"},
+    // robberies
+    {"r_bank", "Banks"}, {"r_payday", "Payday loans"}, {"r_smash", "Smash 'n' Grab"},
+    {"r_gang", "Gang operations"}, {"r_stick", "Stick Ups"},
+    // gyms
+    {"gym", "Gyms"},
+    // activities
+    {"ch_combat", "Challenge · Combat"}, {"ch_criminal", "Challenge · Criminal"}, {"ch_exploration", "Challenge · Exploration"},
+    {"ch_fitness", "Challenge · Fitness"}, {"ch_shopping", "Challenge · Shopping"}, {"ch_sports", "Challenge · Sports"},
+    {"ch_survival", "Challenge · Survival"}, {"ch_vehicle", "Challenge · Vehicle"},
+    {"t_stunt", "Stunt jumps"}, {"t_bridge", "Under-bridge flights"}, {"t_knife", "Between-buildings flights"},
+    {"t_basejump", "Base jumps"}, {"t_race", "Unique races"}, {"t_racechal", "Race challenges"},
+    {"t_drone", "Top Fun drone races"}, {"t_pool", "Billiards"}, {"t_minigolf", "Mini golf"},
+    {"t_basket", "Basketball hoops"}, {"t_arcade", "Arcade machines"}, {"t_golf", "Golf"},
+    {"t_range", "Shooting range"}, {"t_fishing", "Fishing"}, {"t_hunting", "Hunting"},
+    // clothing
+    {"cl_tops", "Tops (other)"}, {"cl_tshirts", "T-shirts"}, {"cl_tanktops", "Tank tops"}, {"cl_shirts", "Shirts"},
+    {"cl_jackets", "Jackets"}, {"cl_croptops", "Crop tops"}, {"cl_bottoms", "Bottoms (other)"}, {"cl_pants", "Pants"},
+    {"cl_shorts", "Shorts"}, {"cl_dresses", "Dresses"}, {"cl_onepieces", "Jumpsuits"}, {"cl_skirts", "Skirts"},
+    {"cl_footwear", "Footwear (other)"}, {"cl_sneakers", "Sneakers"}, {"cl_accessories", "Accessories (other)"},
+    {"cl_headwear", "Headwear"}, {"cl_eyewear", "Eyewear"}, {"cl_jewelry", "Jewelry"}, {"cl_masks", "Masks"},
+    {"cl_headphones", "Headphones"}, {"cl_bodyarmor", "Body armor"}, {"cl_other", "Other"},
+    {"cl_outfits", "Outfits"}, {"cl_savedoutfits", "Saved outfits"}, {"cl_phonecases", "Phone cases"},
+    {"cl_lures", "Fishing lures"},
+};
+static const char* group_en(const char* code) {
+    for (const auto& e : GROUP_EN) if (strcmp(e.code, code) == 0) return e.en;
+    return nullptr;
+}
+
 std::string group_label(int tab, const char* code) {
     if (!code || !code[0]) return "";
+    if (g_ui.lang_en) { if (const char* e = group_en(code)) return e; }
     if (tab < 1 || tab > TABS_N) return code;
     const CDTab& tb = CD_TABS[tab - 1];
     for (int i = 0; i < tb.grp_n; i++) {
@@ -1100,17 +1162,25 @@ static void mission_warning(const CDItem& it) {
 }
 
 // Дополнительные предупреждения (события вне базы; id-ов не меняем).
-struct ExtraNote { const char* name; const char* warn; float x, y; };
+struct ExtraNote { const char* name; const char* warn; const char* name_en; const char* warn_en; float x, y; };
 static const ExtraNote EXTRA_NOTES[] = {
     {"Пьяный Джимми (шляпа капитана)",
      "Рандом-событие 1 главы (Key Lento, у The Rusty Anchor / The Cheeky Mutineer; часто 2:00–4:00). "
      "Откажись платить $5, иди за Джимми: когда он отвернётся — забери Bullhead Speargun с земли. "
      "Дойди до его лодки: забери белую шляпу капитана (уникальная — надень и «Сохранить найденный головной убор» в гардеробе). "
      "Не вези его домой — тогда не получишь ничего.",
+     "Drunk Jimmy (captain's hat)",
+     "Chapter 1 random event (Key Lento, near The Rusty Anchor / The Cheeky Mutineer; often 2:00–4:00). "
+     "Refuse to pay $5 and follow Jimmy: when he turns away, pick up the Bullhead Speargun from the ground. "
+     "Reach his boat: take the white captain's hat (unique — wear it and press “Save found headwear” in the wardrobe). "
+     "Don't drive him home — you'll get nothing.",
      -2250.0f, -5275.0f},
     {"The Gentrifier — маска лучадора (Хэмлет)",
      "Случайное событие: задний двор-ринг в Хэмлете. Стучи в дверь трейлера, пока не выйдет The Gentrifier; "
      "увернись от его захватов и прыжка с канатов, выруби — маска лучадора (Navy, Red & Silver) лежит в трейлере.",
+     "The Gentrifier — luchador mask (Hamlet)",
+     "Random event: backyard ring in Hamlet. Knock on the trailer door until The Gentrifier comes out; "
+     "dodge his grabs and rope jump, knock him out — the luchador mask (Navy, Red & Silver) is in the trailer.",
      -2820.0f, -3350.0f},
 };
 static std::unordered_map<int, double> extra_cd;
@@ -1147,11 +1217,13 @@ static void mission_warn_step(double dt) {
         auto cd = extra_cd.find(k);
         if (cd != extra_cd.end() && now - cd->second <= 300.0) continue;
         extra_cd[k] = now;
+        const char* en_name = g_ui.lang_en ? en.name_en : en.name;
+        const char* en_warn = g_ui.lang_en ? en.warn_en : en.warn;
         std::vector<std::string> lines;
-        for (auto& l : wrap_text(en.warn, 62, 6)) lines.push_back(l);
-        push_toast(1, std::string(T("Событие: ", "Event: ")) + en.name, lines, 16.0, 0);
+        for (auto& l : wrap_text(en_warn, 62, 6)) lines.push_back(l);
+        push_toast(1, std::string(T("Событие: ", "Event: ")) + en_name, lines, 16.0, 0);
         if (g_gu_ok && g_gu.available) {
-            g_gu.notice_show(g_gu.ctx, 1, en.name, T("Событие 1 главы: заберите шляпу капитана (F3 — подробности)", "Chapter 1 event: grab the captain's hat (F3 for details)"), 0, 8.0f, nullptr, 0, nullptr);
+            g_gu.notice_show(g_gu.ctx, 1, en_name, T("Событие 1 главы: заберите шляпу капитана (F3 — подробности)", "Chapter 1 event: grab the captain's hat (F3 for details)"), 0, 8.0f, nullptr, 0, nullptr);
         }
     }
 }
@@ -1775,7 +1847,7 @@ void request_waypoint_shop(const CDItem& it) {
         if (i == 0 || d < bd) { bd = d; best = i; }
     }
     g_wp.on = true; g_wp.clear = false; g_wp.x = CD_SHOPS[best].x; g_wp.y = CD_SHOPS[best].y;
-    g_wp.approx = false; g_wp.title = "Ammu-Nation (ближайший) — " + display_name(it);
+    g_wp.approx = false; g_wp.title = std::string(T("Ammu-Nation (ближайший) — ", "Ammu-Nation (nearest) — ")) + display_name(it);
     sfx("gps");
 }
 
@@ -1854,32 +1926,40 @@ static bool version_is_newer(const std::string& remote, const std::string& cur) 
     return false;
 }
 
-static void update_fetch_thread() {
+// Один заход WinHTTP с заданным режимом прокси. Возвращает 2 (установлена последняя),
+// 3 (есть новее) или 4 (ошибка; out_detail — шаг, GetLastError, http-статус для лога).
+static int upd_http_once(DWORD access, std::string& out_remote, std::string& out_detail) {
     std::string remote;
     int result = 4;
+    DWORD winerr = 0, http_status = 0;
+    const char* step = "winhttp_open";
     HINTERNET hS = nullptr, hC = nullptr, hR = nullptr;
-    DWORD acc = WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
-#ifdef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
-    acc = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
-#endif
     std::wstring ua = L"GTA6Checklist/";
     for (const char* p = MOD_VERSION; *p; ++p) ua.push_back((wchar_t)(unsigned char)*p);
-    hS = WinHttpOpen(ua.c_str(), acc, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hS) goto done;
-    WinHttpSetTimeouts(hS, 5000, 5000, 8000, 8000);
+    hS = WinHttpOpen(ua.c_str(), access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hS) { winerr = GetLastError(); goto done; }
+    WinHttpSetTimeouts(hS, 6000, 6000, 9000, 9000);
+    step = "connect";
     hC = WinHttpConnect(hS, L"api.github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (!hC) goto done;
+    if (!hC) { winerr = GetLastError(); goto done; }
+    step = "open_request";
     hR = WinHttpOpenRequest(hC, L"GET", L"/repos/PoiSoNsosal/gta6-checklist/releases/latest",
                             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (!hR) goto done;
+    if (!hR) { winerr = GetLastError(); goto done; }
     WinHttpAddRequestHeaders(hR, L"Accept: application/vnd.github+json", (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD);
-    if (!WinHttpSendRequest(hR, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
-    if (!WinHttpReceiveResponse(hR, nullptr)) goto done;
+    step = "send";
+    if (!WinHttpSendRequest(hR, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) { winerr = GetLastError(); goto done; }
+    step = "receive";
+    if (!WinHttpReceiveResponse(hR, nullptr)) { winerr = GetLastError(); goto done; }
+    step = "query_status";
     {
-        DWORD status = 0, sz = sizeof(status);
+        DWORD sz = sizeof(http_status);
         if (!WinHttpQueryHeaders(hR, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX)) goto done;
-        if (status != 200) goto done;
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &http_status, &sz, WINHTTP_NO_HEADER_INDEX)) { winerr = GetLastError(); goto done; }
+    }
+    if (http_status != 200) { step = "http_status"; goto done; }
+    step = "parse";
+    {
         std::string body;
         for (;;) {
             DWORD avail = 0;
@@ -1912,10 +1992,41 @@ done:
     if (hR) WinHttpCloseHandle(hR);
     if (hC) WinHttpCloseHandle(hC);
     if (hS) WinHttpCloseHandle(hS);
+    if (result == 2 || result == 3) {
+        out_remote = remote;
+        out_detail.clear();
+    } else {
+        out_detail = std::string("access=") + std::to_string((long)access) + " step=" + step +
+                     " winerr=" + std::to_string((long)winerr) + " http=" + std::to_string((long)http_status);
+    }
+    return result;
+}
+
+static void update_fetch_thread() {
+    std::string remote, detail;
+    int result = 4;
+    const DWORD modes[] = {
+#ifdef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+#endif
+        WINHTTP_ACCESS_TYPE_NO_PROXY,
+        WINHTTP_ACCESS_TYPE_DEFAULT_PROXY
+    };
+    const int nmodes = (int)(sizeof(modes) / sizeof(modes[0]));
+    for (int pass = 0; pass < 2 && result == 4; pass++) {
+        if (pass > 0) Sleep(2000);               // вторая попытка: сеть/прокси могла подняться чуть позже
+        for (int mi = 0; mi < nmodes && result == 4; mi++) {
+            std::string r2, d2;
+            int st = upd_http_once(modes[mi], r2, d2);
+            if (st == 2 || st == 3) { result = st; remote = r2; }
+            else if (!d2.empty()) detail += (detail.empty() ? "" : " | ") + d2;
+        }
+    }
     {
         std::lock_guard<std::mutex> lk(g_upd_m);
         g_upd_remote = remote;
     }
+    if (result == 4) log_line("update: не удалось проверить обновления (" + detail + ")");
     g_upd_state.store(result);
 }
 
@@ -1954,7 +2065,7 @@ static void update_tick(double step) {
         std::string ver = update_latest_version();
         if (st == 2) push_toast(0, T("Обновлений нет", "No updates"), {std::string(T("Установлена последняя версия: v", "You have the latest version: v")) + MOD_VERSION}, 6.0, 11);
         else if (st == 3) push_toast(2, T("Доступно обновление", "Update available"), {std::string(T("Новая версия: v", "New version: v")) + ver + T(" (у вас v", " (you have v") + MOD_VERSION + ")"}, 8.0, 11);
-        else push_toast(1, T("Не удалось проверить обновления", "Update check failed"), {T("Нет связи с github.com — попробуйте позже", "Cannot reach github.com — try again later")}, 6.0, 11);
+        else push_toast(1, T("Не удалось проверить обновления", "Update check failed"), {T("github.com недоступен или лимит запросов GitHub — попробуйте позже", "github.com is unreachable or GitHub rate limit — try again later")}, 6.0, 11);
         g_upd_manual = false;
     }
 }
