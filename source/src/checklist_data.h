@@ -5,6 +5,7 @@
 struct CDItem {
     float    x, y, ux, uy;
     uint32_t s_name, s_ru, s_grp, s_desc, s_info, s_appear, s_where, s_warn; // смещения в CD_POOL (0 = "")
+    uint32_t s_desc_en, s_info_en, s_appear_en, s_where_en, s_warn_en; // EN-переводы (0 = нет перевода)
     uint16_t id;          // 1..CD_TOTAL
     uint16_t subs_first;  // индекс первого суб-бита (0..428), 0xFFFF = нет подзадач
     uint8_t  tabi;        // 1..9
@@ -13,14 +14,14 @@ struct CDItem {
     uint8_t  subs_n;
     int8_t   ch;          // глава (-1 = нет)
     char     who;         // 0, 'L', 'J'
-    uint16_t _pad[2];
+    uint16_t _pad[3];
 };
-static_assert(sizeof(CDItem) == 64, "CDItem layout");
+static_assert(sizeof(CDItem) == 84, "CDItem layout");
 
 struct CDTab { uint16_t first_id, count, grp_first, grp_n; uint32_t s_code, s_ru; };
 struct CDGroup { uint32_t s_code, s_ru; };
 struct CDPair { uint32_t hash; uint16_t id; };
-struct CDCat { uint32_t hash; uint32_t s_code, s_ru; };
+struct CDCat { uint32_t hash; uint32_t s_code, s_ru, s_en; };
 struct CDColItem { uint32_t hash; uint16_t id; uint8_t cat; uint8_t _pad; };
 struct CDPoint { float x, y; };
 
@@ -30,6 +31,7 @@ extern const int       CD_NSUB;       // 429
 extern const char      CD_POOL[];
 extern const uint32_t  CD_POOL_SIZE;
 extern const uint32_t  CD_SUB_STR[];  // [CD_NSUB] смещения в CD_POOL
+extern const uint32_t  CD_SUB_STR_EN[]; // [CD_NSUB] EN-переводы суб-строк
 extern const CDTab     CD_TABS[];     // [CD_NTABS], tabi = индекс+1
 extern const int       CD_NTABS;
 extern const CDGroup   CD_GROUPS[];

@@ -803,9 +803,9 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 bool dn = g_done[id] != 0;
                 bool exp = g_ui.expanded.count(id) != 0;
                 int desc_lines = 0, warn_lines = 0, where_lines = 0;
-                const char* desc = sstr(it.s_desc);
-                const char* wn = sstr(it.s_warn);
-                const char* wh = sstr(it.s_where);
+                const char* desc = sen(it.s_desc_en, it.s_desc);
+                const char* wn = sen(it.s_warn_en, it.s_warn);
+                const char* wh = sen(it.s_where_en, it.s_where);
                 if (exp && desc[0]) desc_lines = (int)wrap_text(desc, 96, 6).size();
                 if (exp && wn[0]) warn_lines = (int)wrap_text(wn, 96, 4).size();
                 if (exp && wh[0]) where_lines = (int)wrap_text(wh, 96, 3).size();
@@ -899,7 +899,7 @@ void ui_frame(const vise_draw_api_v1* draw) {
                         rect(g, sx, sy + P(1), P(18), P(18), sv ? g_th.accent : g_th.panel2, sv ? 0.9f : 0.7f, P(5));
                         outline(g, sx, sy + P(1), P(18), P(18), sv ? g_th.accent : g_th.border, 0.8f, P(5), P(1.2f));
                         if (sv) icon(g, "check", sx + P(3), sy + P(4), 12.f, g_th.bg, 1.f);
-                        text(g, sx + P(24), sy, sstr(CD_SUB_STR[it.subs_first + si - 1]), 15.f, 0, sv ? g_th.dim : g_th.text, 0.9f);
+                        text(g, sx + P(24), sy, sub_str(it.subs_first + si - 1), 15.f, 0, sv ? g_th.dim : g_th.text, 0.9f);
                         if (sh2 && g_ms.clicked) { set_sub(id, si, !sv); sfx(sv ? "uncheck" : "check"); }
                         ey += P(23);
                     }

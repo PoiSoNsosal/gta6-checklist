@@ -15,16 +15,27 @@ extern "C" BOOL WINAPI TestClipCursorNoop(const RECT*) { return TRUE; }
 using namespace cd;
 
 static int g_calls_draw = 0, g_calls_text = 0, g_calls_canvas = 0, g_canvas_created = 0, g_clip = 0;
+static bool g_cap = false;
+static std::string g_cap_buf;
+static int g_cap_cyr = 0;
+static void cap_text(vise_str_view_t t) {
+    if (!g_cap || !t.data) return;
+    std::string s(t.data, t.len);
+    bool cyr = false;
+    for (size_t i = 0; i + 1 < s.size(); i++) if ((unsigned char)s[i] == 0xD0 || (unsigned char)s[i] == 0xD1) { cyr = true; break; }
+    if (cyr) { g_cap_cyr++; printf("  CYR: '%s'\n", s.c_str()); }
+    g_cap_buf += s; g_cap_buf += " | ";
+}
 
 static void VISE_CALL f_rect(void*, float, float, float, float, float, float, float, float, float) { g_calls_draw++; }
 static void VISE_CALL f_outline(void*, float, float, float, float, float, float, float, float, float, float) { g_calls_draw++; }
 static void VISE_CALL f_line(void*, float, float, float, float, float, float, float, float, float) { g_calls_draw++; }
-static void VISE_CALL f_text(void*, float, float, vise_str_view_t, float, float, float, float, float, int32_t) { g_calls_text++; }
+static void VISE_CALL f_text(void*, float, float, vise_str_view_t t, float, float, float, float, float, int32_t) { g_calls_text++; cap_text(t); }
 static void VISE_CALL f_measure(void*, vise_str_view_t t, float sz, float* w, float* h) {
     if (w) *w = (float)t.len * sz * 0.52f;
     if (h) *h = sz * 1.25f;
 }
-static void VISE_CALL f_text_px(void*, float, float, vise_str_view_t, float, int32_t, float, float, float, float, int32_t) { g_calls_text++; }
+static void VISE_CALL f_text_px(void*, float, float, vise_str_view_t t, float, int32_t, float, float, float, float, int32_t) { g_calls_text++; cap_text(t); }
 static void VISE_CALL f_measure_px(void*, vise_str_view_t t, float sz, int32_t, float* w, float* h) {
     if (w) *w = (float)t.len * sz * 0.52f;
     if (h) *h = sz * 1.25f;
@@ -121,6 +132,19 @@ int main() {
         for (int i = 0; i < 60 && update_check_state() == 1; i++) Sleep(100);
         printf("update check: state=%d latest='%s' badge=%d\n", update_check_state(), update_latest_version().c_str(),
                (int)update_badge_visible());
+    }
+    // EN-режим: раскрытая карточка 1 на вкладке «Миссии» — описания должны быть английскими
+    {
+        g_ui.lang_en = true; g_ui.tab = 1; g_ui.vis_dirty = true;
+        g_ui.f_miss = g_ui.f_ponr = g_ui.f_hide = g_ui.f_hide_undone = g_ui.f_near = false;
+        for (int t = 1; t <= TABS_N; t++) g_ui.grp[t].clear();
+        g_ui.search.clear(); g_ui.search_mode = false;
+        g_ui.expanded.insert(1);
+        ui_frame(&d); // прогрев vis
+        g_cap = true; g_cap_buf.clear(); g_cap_cyr = 0; g_calls_text = 0;
+        ui_frame(&d);
+        g_cap = false;
+        printf("EN tab1: open=%d text_calls=%d cyr=%d sample='%s'\n", (int)g_ui.open, g_calls_text, g_cap_cyr, g_cap_buf.substr(0, 420).c_str());
     }
     // тост
     push_toast(2, "Тест", {"строка 1", "строка 2"}, 5.0, -1);

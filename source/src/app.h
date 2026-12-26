@@ -24,7 +24,7 @@ constexpr int TABS_N   = 9;
 constexpr int MAP_TAB  = 10;
 constexpr int SETTINGS_TAB = 11;     // вкладка «Настройки» (после «Карты»)
 constexpr int N_CATS   = 12;         // категорий уведомлений (0..11)
-constexpr const char* MOD_VERSION = "2.1.2";
+constexpr const char* MOD_VERSION = "2.1.3";
 constexpr uint8_t F_MISSABLE = 1, F_PONR = 2, F_OPT = 4;
 
 struct Toast {
@@ -88,6 +88,15 @@ extern bool  g_tcur_on;
 // ---- базовые хелперы (core.cpp) ----
 inline const CDItem& item(int id) { return CD_ITEMS[id - 1]; }
 inline const char* sstr(uint32_t off) { return CD_POOL + off; }
+// EN-перевод строки с фолбэком на русскую (режим EN)
+inline const char* sen(uint32_t en_off, uint32_t ru_off) {
+    const char* e = sstr(en_off);
+    return (g_ui.lang_en && e[0]) ? e : sstr(ru_off);
+}
+inline const char* sub_str(int idx) {
+    if (g_ui.lang_en) { const char* e = sstr(CD_SUB_STR_EN[idx]); if (e[0]) return e; }
+    return sstr(CD_SUB_STR[idx]);
+}
 
 int tab_first(int t);                     // t: 1..9
 int tab_count(int t);

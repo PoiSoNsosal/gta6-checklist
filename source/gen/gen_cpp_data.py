@@ -26,8 +26,32 @@ def add_str(s):
     _poff[s] = o
     return o
 
+# --- английские переводы описаний (gen/en_translations.json: ru -> en) ---
+EN_PATH = os.path.join(HERE, 'en_translations.json')
+EN = json.load(open(EN_PATH, encoding='utf-8')) if os.path.exists(EN_PATH) else {}
+_missing_en = set()
+
+def tr(s):
+    if not s:
+        return ''
+    e = EN.get(s)
+    if e is None:
+        _missing_en.add(s)
+        return ''
+    return e
+
+CAT_EN = {
+    'cards': 'Collectible cards (sets)',
+    'kenton': 'Kenton Treasures',
+    'waink_scul': 'WAiNK: sculptures',
+    'waink_land': 'WAiNK: landmarks',
+    'waink_cur': 'WAiNK: curiosities',
+    'meteor': 'Meteorites',
+    'doubloon': 'Gold doubloons',
+}
+
 tabs = all_tabs()
-items_out, groups_out, sub_strings, tab_rows = [], [], [], []
+items_out, groups_out, sub_strings, sub_strings_en, tab_rows = [], [], [], [], []
 
 cur_id = 0
 for ti, (t, mods) in enumerate(tabs):
@@ -72,6 +96,7 @@ for ti, (t, mods) in enumerate(tabs):
                 sf = len(sub_strings)
                 for p in parts:
                     sub_strings.append(add_str(p))
+                    sub_strings_en.append(add_str(tr(p)))
                 sn = len(parts)
             else:
                 sf, sn = 0xFFFF, 0
@@ -81,7 +106,9 @@ for ti, (t, mods) in enumerate(tabs):
                 subs_first=sf, subs_n=sn, x=x, y=y, ux=ux, uy=uy,
                 s_name=add_str(name), s_ru=add_str(ru), s_grp=add_str(grp),
                 s_desc=add_str(desc), s_info=add_str(info), s_appear=add_str(appear),
-                s_where=add_str(where), s_warn=add_str(warn)))
+                s_where=add_str(where), s_warn=add_str(warn),
+                s_desc_en=add_str(tr(desc)), s_info_en=add_str(tr(info)), s_appear_en=add_str(tr(appear)),
+                s_where_en=add_str(tr(where)), s_warn_en=add_str(tr(warn))))
     tab_rows.append(dict(code=t['code'], ru=t['ru'], first_id=first_id, count=len(ids),
                          grp_first=grp_first, grp_n=grp_n, s_code=add_str(t['code']), s_ru=add_str(t['ru'])))
 
@@ -117,7 +144,7 @@ coll = load_db('checklist_db_collectables')
 disc = load_db('checklist_db_discoverables')
 cats = coll['cats']
 cat_idx = {c['code']: i for i, c in enumerate(cats)}
-cats_out = [(int(c['hash']) & 0xFFFFFFFF, add_str(c['code']), add_str(c['ru'])) for c in cats]
+cats_out = [(int(c['hash']) & 0xFFFFFFFF, add_str(c['code']), add_str(c['ru']), add_str(CAT_EN.get(c['code']) or tr(c['ru']))) for c in cats]
 colitems = [(int(row[0]) & 0xFFFFFFFF, int(row[1]), cat_idx[row[2]]) for row in coll['items']]
 disc_a = [(int(p[0]) & 0xFFFFFFFF, int(p[1])) for p in disc['animals']]
 disc_v = [(int(p[0]) & 0xFFFFFFFF, int(p[1])) for p in disc['vehicles']]
@@ -140,6 +167,7 @@ HDR = r'''// Сгенерировано gen/gen_cpp_data.py из Luau-модул
 struct CDItem {
     float    x, y, ux, uy;
     uint32_t s_name, s_ru, s_grp, s_desc, s_info, s_appear, s_where, s_warn; // смещения в CD_POOL (0 = "")
+    uint32_t s_desc_en, s_info_en, s_appear_en, s_where_en, s_warn_en; // EN-переводы (0 = нет перевода)
     uint16_t id;          // 1..CD_TOTAL
     uint16_t subs_first;  // индекс первого суб-бита (0..428), 0xFFFF = нет подзадач
     uint8_t  tabi;        // 1..9
@@ -148,14 +176,14 @@ struct CDItem {
     uint8_t  subs_n;
     int8_t   ch;          // глава (-1 = нет)
     char     who;         // 0, 'L', 'J'
-    uint16_t _pad[2];
+    uint16_t _pad[3];
 };
-static_assert(sizeof(CDItem) == 64, "CDItem layout");
+static_assert(sizeof(CDItem) == 84, "CDItem layout");
 
 struct CDTab { uint16_t first_id, count, grp_first, grp_n; uint32_t s_code, s_ru; };
 struct CDGroup { uint32_t s_code, s_ru; };
 struct CDPair { uint32_t hash; uint16_t id; };
-struct CDCat { uint32_t hash; uint32_t s_code, s_ru; };
+struct CDCat { uint32_t hash; uint32_t s_code, s_ru, s_en; };
 struct CDColItem { uint32_t hash; uint16_t id; uint8_t cat; uint8_t _pad; };
 struct CDPoint { float x, y; };
 
@@ -165,6 +193,7 @@ extern const int       CD_NSUB;       // 429
 extern const char      CD_POOL[];
 extern const uint32_t  CD_POOL_SIZE;
 extern const uint32_t  CD_SUB_STR[];  // [CD_NSUB] смещения в CD_POOL
+extern const uint32_t  CD_SUB_STR_EN[]; // [CD_NSUB] EN-переводы суб-строк
 extern const CDTab     CD_TABS[];     // [CD_NTABS], tabi = индекс+1
 extern const int       CD_NTABS;
 extern const CDGroup   CD_GROUPS[];
@@ -195,16 +224,19 @@ with open(os.path.join(OUT, 'checklist_data.cpp'), 'w', encoding='utf-8', newlin
     w('const CDItem CD_ITEMS[] = {\n')
     for it in items_out:
         who = ("'%s'" % it['who']) if it['who'] else '0'
-        w('  {%.1ff,%.1ff,%.1ff,%.1ff,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,(char)%s,{0,0}},\n' % (
-            it['x'], it['y'], it['ux'], it['uy'],
-            it['s_name'], it['s_ru'], it['s_grp'], it['s_desc'], it['s_info'], it['s_appear'],
-            it['s_where'], it['s_warn'],
-            it['id'], it['subs_first'], it['tabi'], it['flags'], it['approx'], it['subs_n'], it['ch'],
-            who))
+        head = '%.1ff,%.1ff,%.1ff,%.1ff' % (it['x'], it['y'], it['ux'], it['uy'])
+        nums = [it['s_name'], it['s_ru'], it['s_grp'], it['s_desc'], it['s_info'], it['s_appear'],
+                it['s_where'], it['s_warn'],
+                it['s_desc_en'], it['s_info_en'], it['s_appear_en'], it['s_where_en'], it['s_warn_en'],
+                it['id'], it['subs_first'], it['tabi'], it['flags'], it['approx'], it['subs_n'], it['ch']]
+        w('  {%s,%s,(char)%s,{0,0,0}},\n' % (head, ','.join(str(v) for v in nums), who))
     w('};\n\n')
 
     w('const uint32_t CD_SUB_STR[] = {\n  ')
     w(', '.join(str(o) for o in sub_strings))
+    w('\n};\n\n')
+    w('const uint32_t CD_SUB_STR_EN[] = {\n  ')
+    w(', '.join(str(o) for o in sub_strings_en))
     w('\n};\n\n')
 
     w('const CDTab CD_TABS[] = {\n')
@@ -229,8 +261,8 @@ with open(os.path.join(OUT, 'checklist_data.cpp'), 'w', encoding='utf-8', newlin
     pairs('CD_DISC_V', disc_v, 'CD_DISC_V_N')
 
     w('const CDCat CD_CATS[] = {\n')
-    for h, sc, sr in cats_out:
-        w('  {0x%08Xu, %d, %d},\n' % (h, sc, sr))
+    for h, sc, sr, se in cats_out:
+        w('  {0x%08Xu, %d, %d, %d},\n' % (h, sc, sr, se))
     w('};\nconst int CD_CATS_N = %d;\n\n' % len(cats_out))
 
     w('const CDColItem CD_COLITEMS[] = {\n')
@@ -252,3 +284,9 @@ with open(os.path.join(OUT, 'checklist_data.cpp'), 'w', encoding='utf-8', newlin
 print('OK: total=%d nsub=%d pool=%d bytes  tabs=%d groups=%d wkeys=%d clokeys=%d cats=%d colitems=%d disc_a=%d disc_v=%d shops=%d'
       % (TOTAL, NSUB, len(pool), len(tab_rows), len(groups_out), len(wkeys), len(clo_keys),
          len(cats_out), len(colitems), len(disc_a), len(disc_v), len(shops)))
+if _missing_en:
+    print('WARNING: no EN translation for %d strings, e.g.:' % len(_missing_en))
+    for s in list(_missing_en)[:10]:
+        print('   ', repr(s[:100]))
+else:
+    print('EN translations: all strings covered')

@@ -759,7 +759,10 @@ static bool item_matches(const CDItem& it, const std::string& qfold, bool is_map
         bool hit = fold_str(sstr(it.s_name)).find(qfold) != std::string::npos
                 || fold_str(sstr(it.s_ru)).find(qfold) != std::string::npos
                 || fold_str(sstr(it.s_info)).find(qfold) != std::string::npos
-                || fold_str(sstr(it.s_desc)).find(qfold) != std::string::npos;
+                || fold_str(sstr(it.s_desc)).find(qfold) != std::string::npos
+                || fold_str(sstr(it.s_info_en)).find(qfold) != std::string::npos
+                || fold_str(sstr(it.s_desc_en)).find(qfold) != std::string::npos
+                || fold_str(sstr(it.s_where_en)).find(qfold) != std::string::npos;
         if (!hit) return false;
     }
     return true;
@@ -963,7 +966,7 @@ static void story_warn_ponr(const CDItem& it) {
     if (it.who == 'L') lines.push_back(T("ТОЛЬКО ЛЮСИЯ — награда/условие за неё!", "LUCIA ONLY — reward/condition for her!"));
     if (it.who == 'J') lines.push_back(T("ТОЛЬКО ДЖЕЙСОН — награда/условие за него!", "JASON ONLY — reward/condition for him!"));
     lines.push_back(std::string(T("Миссия: ", "Mission: ")) + display_name(it) + T(" (глава ", " (chapter ") + std::to_string((int)it.ch) + ")");
-    const char* wn = sstr(it.s_warn);
+    const char* wn = sen(it.s_warn_en, it.s_warn);
     if (wn[0]) for (auto& l : wrap_text(wn, 60, 4)) lines.push_back(l);
     std::vector<std::string> missed;
     for (int t = 1; t <= TABS_N && missed.size() < 8; t++) {
@@ -993,9 +996,9 @@ static void story_notify_available(const CDItem& it) {
     if (it.flags & F_PONR) lines.push_back(T("Точка невозврата: после неё часть контента пропадёт.", "Point of no return: after it some content is lost."));
     if (it.who == 'L') lines.push_back(T("ТОЛЬКО ЛЮСИЯ — иначе уникальной награды не будет!", "LUCIA ONLY — otherwise the unique reward is lost!"));
     else if (it.who == 'J') lines.push_back(T("ТОЛЬКО ДЖЕЙСОН — иначе уникальной награды не будет!", "JASON ONLY — otherwise the unique reward is lost!"));
-    const char* wn = sstr(it.s_warn);
+    const char* wn = sen(it.s_warn_en, it.s_warn);
     if (wn[0]) for (auto& l : wrap_text(wn, 60, 4)) lines.push_back(l);
-    const char* wh = sstr(it.s_where);
+    const char* wh = sen(it.s_where_en, it.s_where);
     if (wh[0]) for (auto& l : wrap_text(wh, 60, 2)) lines.push_back(l);
     push_toast(2, std::string(T("Доступна миссия: ", "Mission available: ")) + display_name(it), lines, 10.0, 0);
     if ((it.flags & (F_MISSABLE | F_PONR)) || it.who == 'L' || it.who == 'J' || wn[0]) story_warn_ponr(it);
@@ -1149,7 +1152,7 @@ static void mission_warning(const CDItem& it) {
     if (it.who == 'L') lines.push_back(T("ТОЛЬКО ЛЮСИЯ — иначе уникальной награды не будет!", "LUCIA ONLY — otherwise the unique reward is lost!"));
     if (it.who == 'J') lines.push_back(T("ТОЛЬКО ДЖЕЙСОН — иначе уникальной награды не будет!", "JASON ONLY — otherwise the unique reward is lost!"));
     if (it.flags & F_PONR) lines.push_back(T("Точка невозврата: после старта часть контента пропадёт.", "Point of no return: after the start some content is lost."));
-    const char* wn = sstr(it.s_warn);
+    const char* wn = sen(it.s_warn_en, it.s_warn);
     if (wn[0]) for (auto& l : wrap_text(wn, 60, 5)) lines.push_back(l);
     if (it.ux != 0 || it.uy != 0) lines.push_back(T("Координаты предмета — в карточке (F3, Миссии, «+») и кнопка GPS.", "Item coords are in the card (F3, Missions, «+») plus the GPS button."));
     std::string title = std::string(T("Миссия: ", "Mission: ")) + display_name(it);
@@ -1493,8 +1496,9 @@ static void weapon_scan_step(double dt) {
 // ---------------------------------------------------------------------------
 // коллектаблы
 // ---------------------------------------------------------------------------
-struct CatState { uint32_t hash; const char* code; const char* ru; std::vector<uint32_t> hashes; std::vector<int> near_items; int32_t last; bool has_last; };
+struct CatState { uint32_t hash; const char* code; const char* ru; const char* en; std::vector<uint32_t> hashes; std::vector<int> near_items; int32_t last; bool has_last; };
 static std::vector<CatState> g_cats;
+static const char* cat_name(const CatState& c) { return (g_ui.lang_en && c.en[0]) ? c.en : c.ru; }
 static std::unordered_map<uint32_t, int> g_col_map;   // hash → id
 static std::unordered_map<uint32_t, int> g_col_cat;   // hash → cat index
 static double cby_timer = 2.0;
@@ -1508,6 +1512,7 @@ static void collectable_init() {
         g_cats[i].hash = CD_CATS[i].hash;
         g_cats[i].code = sstr(CD_CATS[i].s_code);
         g_cats[i].ru = sstr(CD_CATS[i].s_ru);
+        g_cats[i].en = sstr(CD_CATS[i].s_en);
         g_cats[i].last = 0; g_cats[i].has_last = false;
     }
     for (int i = 0; i < CD_COLITEMS_N; i++) {
@@ -1540,7 +1545,7 @@ static void autodetect_collectible(uint32_t h) {
     char buf[220];
     snprintf(buf, sizeof buf, "autodetect: collectible '%s' id=%d hash=0x%08X cat=%s", sstr(item(id).s_name), id, h, cat ? cat->code : "?");
     log_line(buf);
-    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(id)), {std::string(T("Коллектабл найден в игре — ", "Collectible found in game — ")) + std::string(cat ? cat->ru : T("коллекция", "collectible"))}, 5.0, 2);
+    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(id)), {std::string(T("Коллектабл найден в игре — ", "Collectible found in game — ")) + std::string(cat ? cat_name(*cat) : T("коллекция", "collectible"))}, 5.0, 2);
 }
 
 static void cby_mark_near(CatState& cat, int delta) {
@@ -1554,7 +1559,7 @@ static void cby_mark_near(CatState& cat, int delta) {
     }
     if (!best) return;
     set_done(best, true);
-    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(best)), {std::string(T("Найден в игре — ", "Found in game — ")) + std::string(cat.ru)}, 6.0, 2);
+    push_toast(2, std::string(T("Автоотмечено: ", "Auto-marked: ")) + display_name(item(best)), {std::string(T("Найден в игре — ", "Found in game — ")) + std::string(cat_name(cat))}, 6.0, 2);
 }
 
 static void collectable_scan_step(double dt) {
