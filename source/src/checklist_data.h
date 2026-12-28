@@ -8,7 +8,7 @@ struct CDItem {
     uint32_t s_desc_en, s_info_en, s_appear_en, s_where_en, s_warn_en; // EN-переводы (0 = нет перевода)
     uint16_t id;          // 1..CD_TOTAL
     uint16_t subs_first;  // индекс первого суб-бита (0..428), 0xFFFF = нет подзадач
-    uint8_t  tabi;        // 1..9
+    uint8_t  tabi;        // 1..10 (8 Испытания, 9 Активности, 10 Одежда)
     uint8_t  flags;       // 1 missable, 2 ponr, 4 optional
     uint8_t  approx;
     uint8_t  subs_n;

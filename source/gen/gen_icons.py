@@ -201,6 +201,18 @@ ICONS = {
     'settings': draw_settings, 'github': draw_github, 'globe': draw_globe,
 }
 
+# значки меток карты из GTAVIMap (assets/mapicons/*.png, 96x96 RGBA → 48x48 альфа)
+MAPICONS = {
+    'mcrim': 'criminals_blip.png', 'mweapon': 'blip_ambient_weapon.png', 'mcar': 'standout_vehicles_blip.png',
+    'mfish': 'fishing_hotspots_blip.png', 'mchest': 'kentons_treasures_blip.png', 'msafe': 'safes_blip.png',
+    'mgym': 'gyms_blip.png', 'mramp': 'stunt_jumps_blip.png', 'mpara': 'base_jumps_blip.png',
+    'mrace': 'racing_challenges_blip.png', 'mcard': 'jack_of_hearts_blip.png', 'mmeteor': 'meteorites_blip.png',
+    'mwatch': 'luxury_watches_blip.png', 'mbook': 'magazines_blip.png', 'mflam': 'cocaine_flamingos_blip.png',
+    'mnote': 'unique_playlists_blip.png', 'mmedit': 'meditations_blip.png', 'mcam': '1010_murals_blip.png',
+    'mflower': 'sculptures_blip.png', 'mstar': 'curiosities_blip.png', 'mland': 'landmarks_blip.png',
+    'mmoon': 'ahol_street_art_blip.png',
+}
+
 names = list(ICONS.keys())
 rgba_by_name = {}
 
@@ -215,6 +227,24 @@ for name, fn in ICONS.items():
             a = px[x, y]
             rgba.extend((255, 255, 255, a))
     rgba_by_name[name] = bytes(rgba)
+
+# значки-файлы (GTAVIMap): берём альфа-канал, 48x48
+_mi_dir = os.path.join(ROOT, 'assets', 'mapicons')
+for _mname, _fname in MAPICONS.items():
+    _p = os.path.join(_mi_dir, _fname)
+    if not os.path.isfile(_p):
+        print('mapicon missing:', _p)
+        continue
+    _im = Image.open(_p).convert('RGBA')
+    _a = _im.split()[3].resize((S, S), Image.LANCZOS)
+    _a.save(os.path.join(OUT_PNG, _mname + '.png'))
+    _rgba = bytearray()
+    _px = _a.load()
+    for _y in range(S):
+        for _x in range(S):
+            _rgba.extend((255, 255, 255, _px[_x, _y]))
+    rgba_by_name[_mname] = bytes(_rgba)
+    names.append(_mname)
 
 # контактный лист для визуальной проверки
 sheet = Image.new('RGBA', (S * len(names), S), (12, 12, 12, 255))

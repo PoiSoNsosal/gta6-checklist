@@ -20,11 +20,12 @@
 
 namespace cd {
 
-constexpr int TABS_N   = 9;
-constexpr int MAP_TAB  = 10;
-constexpr int SETTINGS_TAB = 11;     // вкладка «Настройки» (после «Карты»)
+constexpr int TABS_N   = 10;         // 1..7 базовые, 8 Испытания (челленджи), 9 Активности, 10 Одежда
+constexpr int MAP_TAB  = 11;
+constexpr int SETTINGS_TAB = 12;     // вкладка «Настройки» (после «Карты»)
+constexpr int MAP_FILTER_TABS = 9;   // максимум tabi, фильтруемый чипами карты (у одежды 10 нет меток)
 constexpr int N_CATS   = 12;         // категорий уведомлений (0..11)
-constexpr const char* MOD_VERSION = "2.1.3";
+constexpr const char* MOD_VERSION = "2.2.0";
 constexpr uint8_t F_MISSABLE = 1, F_PONR = 2, F_OPT = 4;
 
 struct Toast {
@@ -66,7 +67,7 @@ extern std::vector<uint8_t> g_done;     // [CD_TOTAL+1]
 extern std::vector<uint8_t> g_sub;      // [CD_NSUB]
 extern std::vector<int>     g_marks;    // порядок отметок (последние 1500)
 extern int g_done_total;
-extern int g_tab_done[10];              // 1..TABS_N
+extern int g_tab_done[TABS_N + 1];      // 1..TABS_N
 
 extern UiState g_ui;
 
@@ -141,5 +142,14 @@ std::string export_dir();                 // папка «Документы\GTA
 bool export_checklist_json(std::string& out_path, int& out_cnt);
 bool import_checklist_json(std::string& in_path, int& out_done, int& out_subs, std::string& out_err);
 std::string json_newest_file();           // самый свежий *.json в папке экспорта (пусто = нет)
+
+// 2.2.0: вкладка «Карта»
+extern unsigned g_map_tabs_on;            // биты 1..MAP_FILTER_TABS — какие вкладки показывать на карте
+extern bool     g_map_hide_done;          // скрыть отмеченные на карте
+void map_unload();                        // освободить canvas'ы подложки (при уходе с вкладки)
+void input_hook_start();                  // WH_MOUSE_LL-хук колеса мыши (2.2.0)
+void input_hook_stop();
+int  input_wheel_take();                  // забрать накопленную дельту колеса (сброс в 0)
+int  input_hook_active();                 // 1 = хук установлен, -1 = ошибка, 0 = запуск/остановлен
 
 } // namespace cd

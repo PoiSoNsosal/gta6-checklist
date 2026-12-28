@@ -1,4 +1,4 @@
-# GTA 6 · «Настоящие 100 %» — чек-лист для VISE (v2.1.3, C++)
+# GTA 6 · «Настоящие 100 %» — чек-лист для VISE (v2.2.0, C++)
 
 **English:** [README_EN.md](README_EN.md)
 
@@ -8,15 +8,15 @@ VODKA, VIctory-Bogdy, LarpCity и др.): всё, что нужно для на�
 > ⚠️ **VODKA закрыт 24.12.2026** (DMCA Take-Two). Мод — обычный плагин **[VISE](https://github.com/letilav0/VISE)**, а не VODKA-специфичный,
 > поэтому он ставится на любой раннер, где работает VISE — см. [Другие порты](#другие-порты--экспериментально).
 
-Написан на **C++20** как нативный плагин загрузчика модов **[VISE](https://github.com/letilav0/VISE)** 0.9.0+
-(`plugins\checklist.asi`). Начиная с 2.0.0 мод больше не Luau-скрипт — он рисует свой интерфейс через
-draw-API VISE и работает без ImGui.
+Написан на **C++20** как нативный плагин загрузчика модов **[VISE](https://github.com/letilav0/VISE)** 1.2.0+
+(ABI 1.11; `plugins\checklist.asi`). Начиная с 2.0.0 мод больше не Luau-скрипт — он рисует свой интерфейс
+через draw-API VISE и работает без ImGui.
 
 ![GTA 6 · Настоящие 100 % — чек-лист](docs/banner.png)
 
 ## Возможности
 
-- **8781 пункт** в 9 вкладках + вкладка «Карта» (512 дублей одежды склеены → в списке видно **8269** карточек):
+- **8781 пункт** в 10 вкладках + «Карта» и «Настройки» (512 дублей одежды склеены → в списке видно **8269** карточек):
 
   | Вкладка | Пунктов |
   |---|---:|
@@ -27,7 +27,8 @@ draw-API VISE и работает без ImGui.
   | Коллекции | 1481 |
   | Ограбления | 211 |
   | Спортзалы | 13 |
-  | Испытания | 851 |
+  | Испытания (челленджи) | 80 |
+  | Активности (прыжки, гонки, рыбалка, охота…) | 771 |
   | Одежда | 4909 (видно 4397) |
 
 - **Полноэкранное меню**: тёмный «звёздный» фон, иконки вкладок, карточки со скруглениями и свечением,
@@ -36,14 +37,32 @@ draw-API VISE и работает без ImGui.
 - **Карточка пункта**: «Глава N · группа», «ТОЛЬКО ЛЮСИЯ / ДЖЕЙСОН», предупреждение (`WARN`), где найти,
   описание, подзадачи-чекбоксы (429 суб-битов), координаты, кнопки **GPS** и **Ammu-Nation**.
 - **Метки**: «ПРОПУСКАЕМОЕ» (можно потерять навсегда) и «ТОЧКА НЕВОЗВРАТА».
+- **Фото-превью** (2.2.0): у 2336 пунктов (коллекции, уникальные стволы, животные, аксессуары одежды,
+  **весь транспорт** и др.) в раскрытой карточке показывается фото с натуральными пропорциями (макс. сторона
+  480 px) — лежит в `scripts\checklist_photos\<id>.jpg` (вне `.asi`); вписывается по центру без искажений.
+  Для 630 машин: 312 studio-рендеров LootGoblin Tracker и 318 заглушек-силуэтов по классу техники.
+- **«Испытания» и «Активности»** (2.2.0): вкладка «Испытания» (8-я) — только игровые челленджи (80 пунктов,
+  группы `ch_combat`…`ch_vehicle`); прыжки, гонки, рыбалка, охота, стрельбище и прочие активности вынесены
+  в отдельную вкладку «Активности» (9-я, 771 пункт, 15 групп `t_*`). Одежда — 10-я вкладка, «Карта» — 11-я,
+  «Настройки» — 12-я. ID предметов 1..8781 и формат сохранений не менялись; старый `.state` мигрирует.
+- **Вкладка «Карта»** (2.2.0): подложка GTAVIMap (Jean Ropke) из 4 уровней (L0 обзор … L3 z16, всего 2517
+  тайлов 1024×1024), зум до ×34, 3520 меток с иконками GTAVIMap (когда меток на экране > 700 — лёгкие точки
+  с прореживанием), перетаскивание, наведение — подсказка, клик — карточка метки (фото, описание, кнопки
+  «Отметить» / GPS / «К списку»), фильтры по вкладкам 1–7 и 9 («Активности»), «Скрыть найденное», поиск;
+  выполненные метки серые. Подложка: `scripts\checklist_map\map_L<k>_<c>_<r>.jpg`. Плавная загрузка:
+  ≤ 1 нового тайла за кадр, LRU ≤ 12, негативный кэш ошибок, заглушка из более грубого уровня; лишние
+  canvas'ы фото освобождаются сразу (≤ 15 из 16 живых canvas'ов VISE).
+- **Колесо мыши и AutoHotkey** (2.2.0): глобальный `WH_MOUSE_LL`-хук ловит колесо (и мышь, и эмуляцию AHK —
+  `Click, WheelUp/WheelDown`, Num8/Num2): на карте — зум, в списках — прокрутка по 3 пункта.
 - **Фильтры**: Пропускаемое · Точка невозврата · Скрыть выполненные · Скрыть невыполненные · Ближайшие ·
   группа (циклер ‹ ›, в т.ч. «Только один персонаж» и «Уникальные предметы») · Сброс.
 - **Поиск** по названию: **Tab** переключает раскладку РУС ↔ EN (можно печатать в любой раскладке),
   Backspace / Enter / Esc.
-- **Управление**: **F3** — открыть/закрыть; мышь — вкладки, чекбоксы, кнопки, скроллбар; **PgUp PgDn Home End**
+- **Управление**: **F3** — открыть/закрыть; мышь — вкладки, чекбоксы, кнопки, скроллбар; **колесо мыши** —
+  прокрутка списков / зум карты (на карте также `+`/`−`/Num8/Num2); **PgUp PgDn Home End**
   — прокрутка; **стрелки влево/вправо** — вкладки; **Enter** — поиск; **Esc** — выйти из поиска/закрыть.
   Пока меню открыто, мод **забирает управление персонажем** и ставит игру **на паузу** (time scale 0).
-- **Вкладка «Настройки»** (11-я вкладка, шестерёнка):
+- **Вкладка «Настройки»** (12-я вкладка, шестерёнка):
   - уведомления — мастер-выключатель + 12 категорий (включая «Новая версия мода (GitHub)»);
   - **6 палитр** на выбор (Фиолетовая, Синяя, Изумруд, Янтарь, Роза, Бирюза);
   - кнопка **«Синхронизировать с сейвом»** — снять лишние отметки, поставить найденное в игре;
@@ -77,14 +96,16 @@ draw-API VISE и работает без ImGui.
 | Животные / базовый транспорт | рост `Studied/Animals` / `Studied/VehiclesBaseOnly` + хеш цели взгляда (бинокль / WAiNK) |
 | Животные / транспорт из сейва | `PlayerDiscoverables_2` через `save_sync` (`SYNC1|a=…|v=…`) |
 | Ограбления | статы `RobUniqueHold` / `RobbedSafesUnique` / `RobbedTillsUnique` / `RobbedVaultsUnique` → ближайшая точка (≤ 250 м) |
-| Испытания и спортзалы | статы (`UniqueStuntsCompleted`, `NumFound/StuntJumps`, `NumWorkoutsCompleted`, `UniqueCaught/Fish`, …) → ближайший пункт (≤ 300 м) |
+| Активности и спортзалы | статы (`UniqueStuntsCompleted`, `NumFound/StuntJumps`, `NumWorkoutsCompleted`, `UniqueCaught/Fish`, …) → ближайший пункт (≤ 300 м) |
 | Одежда | гардероб VISE (`vise::wardrobe`) — 4909 хешей |
 | Чехлы и приманки | блок сейва `Inventory_2` через `save_sync` (`c=`) |
+| Челленджи | блок сейва `Challenges` (`3000010d`) через `save_sync` (`h=`): 8 категорий × 10 = 80 челленджей — группы `ch_combat`…`ch_vehicle` вкладки «Испытания» |
 | Сверка | при первом чтении сейва мод снимает лишние отметки животных/транспорта, которых нет в `a=` / `v=` |
 
 Чего **нельзя** определить автоматически: какой именно из 130 уникальных вариантов оружия / 312 выдающихся
-машин уже найден до установки мода (игра хранит только общий счётчик `KitsCollected/*`), и пер-пунктовые
-челленджи (только агрегаты). Такие пункты отмечаются вручную или Δ-правилом при новом подборе.
+машин уже найден до установки мода (игра хранит только общий счётчик `KitsCollected/*`), а также остальные
+активности вкладки «Активности» (771 пункт; по ним игра отдаёт только агрегаты). Такие пункты
+отмечаются вручную или Δ-правилом при новом подборе.
 
 ## Предупреждения о пропускаемом
 
@@ -102,31 +123,61 @@ draw-API VISE и работает без ImGui.
 |---|---|
 | GTA VI | Xbox Series билд 1.0.2.1 (`game_scarlett_master.exe`), одиночная игра |
 | Раннер | любой с VISE: VODKA 0.8.1+, VIctory-Bogdy (victory-bogdy), LarpCity, ReVIctory, VIctory, Darner, Clancy, Kestrel-Next и др. |
-| VISE | 0.9.0+ (плагины `.asi`) |
+| VISE | 1.2.0+ (ABI 1.11; плагин собран с SDK VISE 1.2.0, проверен офлайн-хостом 1.2.0) |
 | Node.js | LTS — только для синхронизации с сейвом (необязательно) |
 
 ## Установка
 
-1. Скачайте [`dist/gta6-checklist-v2.1.3.zip`](dist/gta6-checklist-v2.1.3.zip) (или архив из [Releases](../../releases)) и распакуйте.
-2. Запустите **`install.bat`** и укажите папку раннера (где его `.exe` и папки `plugins`/`scripts`; для VODKA по умолчанию `D:\Games\vodka`).
+1. Скачайте `gta6-checklist-v2.2.0.zip` из [Releases](../../releases) и распакуйте (в репозитории архива нет — он
+   больше 100 МБ, лимита GitHub на файлы; локально он собирается в `dist/`).
+2. Запустите **`install.bat`** и укажите папку раннера (где его `.exe` и папки `plugins`/`scripts`; по умолчанию
+   ищется `D:\Games\vodka-continued` или `D:\Games\vodka`). Игра должна быть закрыта.
    Скрипт скопирует:
    - `plugins\checklist.asi` → `<раннер>\plugins\`
    - `scripts\sounds\*.wav` → `<раннер>\scripts\sounds\`
    - `scripts\save_sync\*` → `<раннер>\scripts\save_sync\`
+   - `scripts\checklist_photos\*.jpg` (2336 фото) → `<раннер>\scripts\checklist_photos\`
+   - `scripts\checklist_map\*.jpg` (2517 тайлов) → `<раннер>\scripts\checklist_map\`
    - если остался старый `scripts\checklist.luau` — переименует в `checklist.luau.disabled`
-   - пропишет автозапуск синка в `HKCU\Run` (скрыто: `conhost.exe --headless powershell …`).
+   - сделает бэкап старого плагина/данных в `scripts\.data\backup-before-2.2.0-*`
+   - пропишет автозапуск синка в `HKCU\Run` (скрыто: `conhost.exe --headless powershell …`)
+   - предупредит, если VISE старше 1.2.0.
 3. Запустите игру (VODKA: `vodka-launcher.exe --play`; другой раннер — его лаунчером) и нажмите в игре **F3**.
 
-**Вручную:** скопируйте `plugins\checklist.asi` в `<раннер>\plugins\`, `scripts\sounds` и `scripts\save_sync`
-в `<раннер>\scripts\`, затем запустите `scripts\save_sync\sync_watch.ps1` (PowerShell, скрыто) — он нужен
-только для подтягивания уже изученного из сейва. Без него мод работает, но не будет знать, что вы изучили
-до установки.
+**Вручную:** скопируйте `plugins\checklist.asi` в `<раннер>\plugins\`, папки `scripts\sounds`, `scripts\save_sync`,
+`scripts\checklist_photos` и `scripts\checklist_map` — в `<раннер>\scripts\`, затем запустите
+`scripts\save_sync\sync_watch.ps1` (PowerShell, скрыто) — он нужен только для подтягивания уже изученного из
+сейва. Без него мод работает, но не будет знать, что вы изучили до установки.
+
+## Обновление и удаление
+
+- **Обновление с любой предыдущей версии:** закройте игру, запустите **`update-2-2-0.bat`** и укажите папку
+  раннера (тот же скрипт — `update.ps1 -GameDir <папка>`). Он:
+  - делает бэкап старого `checklist.asi` и пользовательских файлов из `scripts\.data` в
+    `scripts\.data\backup-before-2.2.0-<дата>-<время>\` (бэкапы копятся, их можно удалить вручную);
+  - сохраняет прогресс, настройки, тему и метки карты (`scripts\.data\checklist_cpp.state`,
+    `checklist_theme.ini`, `mapmarks.json`); старый `.state` v1 мигрирует при первом запуске игры;
+  - обновляет плагин, звуки и `save_sync` (докачивает `challenge_map.json`), копирует новые фото и тайлы
+    и **удаляет устаревшие** `*.jpg` в `scripts\checklist_photos` и `scripts\checklist_map` (например, старые
+    `map_<c>_<r>.jpg` и фото, которых больше нет в новой версии);
+  - отключает старый `scripts\checklist.luau` (→ `checklist.luau.disabled`), чтобы не было двух чек-листов;
+  - останавливает и заново запускает **только свой** watcher синка (процессы `node.exe` / `powershell.exe`,
+    в командной строке которых путь `<раннер>\scripts\save_sync`); чужие процессы не трогает;
+  - если `plugins\checklist.asi` занят (игра запущена) — выходит с понятным сообщением, ничего не меняя;
+  - предупреждает, если установлен VISE старше 1.2.0.
+- **Удаление:** закройте игру и запустите **`uninstall.bat`** (или `uninstall.ps1 -GameDir <папка> -Yes`).
+  Удаляет `plugins\checklist.asi`, звуки мода из `scripts\sounds`, папки `scripts\checklist_photos`,
+  `scripts\checklist_map`, `scripts\save_sync`, автозапуск синка в `HKCU\Run` и (если это наш файл) очередь
+  `%LOCALAPPDATA%\VISE\custom_menu_cmd.json`. **Прогресс и настройки** (`scripts\.data\checklist_cpp.state`,
+  `checklist_theme.ini`, `mapmarks.json`) по умолчанию **сохраняются**; удалить их можно флагом
+  `-RemoveData` (или ответом `y` на вопрос). `scripts\checklist.luau.disabled` остаётся — удалите вручную,
+  если не нужен.
 
 > `plugins\vise-menu.asi` для C++-версии отключать не обязательно (ImGui не используется).
 
 ## Другие порты — экспериментально
 
-Мод — плагин **VISE** (`.asi`, C ABI 1.10) и не привязан к VODKA: пути к `scripts\.data`, звукам и теме он
+Мод — плагин **VISE** (`.asi`, C ABI 1.11, нужен VISE 1.2.0+) и не привязан к VODKA: пути к `scripts\.data`, звукам и теме он
 берёт от `vise_core.dll`, а VISE поддерживает **45+ раннеров** (VODKA, **VIctory-Bogdy** / victory-bogdy, LarpCity,
 CNF-Larp, Larp-AMD, ReVIctory, VIctory, Vesper, Darner, Clancy, Kestrel-Next, GIMZZY, Linux `PengVIn`/`xmem` и др. —
 полный список в [README VISE](https://github.com/letilav0/VISE)).
@@ -136,17 +187,18 @@ CNF-Larp, Larp-AMD, ReVIctory, VIctory, Vesper, Darner, Clancy, Kestrel-Next, GI
 | VODKA (VISE 0.9.10) | ✅ проверено в игре (24.12.2026, до закрытия VODKA) |
 | VIctory-Bogdy и другие VISE-раннеры | 🧪 **экспериментально, не тестировалось** |
 
-**Что ожидается работать на другом VISE-раннере:** меню (F3), все 11 вкладок, отметки и автоотметки,
+**Что ожидается работать на другом VISE-раннере:** меню (F3), все 12 вкладок, отметки и автоотметки,
 подсказки, звуки. **Что может не работать:** `scripts\save_sync` (ищет сейв по путям VODKA:
 `%APPDATA%\app.skuza.vodka\…`, `%LOCALAPPDATA%\larp\…` — если у вашего раннера сейвы лежат иначе,
 синк просто не найдёт сейв, мод при этом работает), а также blob `GTA6 Checklist` в сейве — если форк
 меняет формат сейва, отметки могут не сохраняться.
 
 **Как поставить на другом порте:**
-1. Поставьте VISE (`Install-VISE.cmd` из [его релиза](https://github.com/letilav0/VISE/releases)) в папку раннера —
+1. Поставьте VISE 1.2.0+ (`Install-VISE.cmd` из [его релиза](https://github.com/letilav0/VISE/releases)) в папку раннера —
    рядом с его `.exe` должны появиться `vise_core.dll`, `plugins\`, `scripts\`.
 2. Запустите `install.bat` из этого репозитория и укажите папку раннера (или вручную скопируйте
-   `plugins\checklist.asi` → `<раннер>\plugins\`, `scripts\sounds` и `scripts\save_sync` → `<раннер>\scripts\`).
+   `plugins\checklist.asi` → `<раннер>\plugins\`, папки `scripts\sounds`, `scripts\save_sync`,
+   `scripts\checklist_photos` и `scripts\checklist_map` → `<раннер>\scripts\`).
 3. Запустите игру и нажмите **F3**.
 
 **Расскажите, как оно у вас:** если мод заработал (или нет) на другом порте — напишите в
@@ -158,7 +210,7 @@ CNF-Larp, Larp-AMD, ReVIctory, VIctory, Vesper, Darner, Clancy, Kestrel-Next, GI
 ## Синхронизация с сейвом (`save_sync`)
 
 `save_sync.js` (node) читает свежий story-сейв VODKA (ASAV → AES-CTR → LZ4 → JSAV → JSON) и кладёт в
-`%LOCALAPPDATA%\VISE\custom_menu_cmd.json` строку `SYNC1|a=<животные>|v=<транспорт>|c=<чехлы/приманки>|m=<миссии>`.
+`%LOCALAPPDATA%\VISE\custom_menu_cmd.json` строку `SYNC1|a=<животные>|v=<транспорт>|c=<чехлы/приманки>|m=<миссии>|h=<челленджи>`.
 Мод раз в 0.4 с опрашивает этот файл через gameui-мост VISE и ставит галочки.
 
 ```
@@ -168,6 +220,7 @@ scripts/save_sync/
   disc_map.json      — хеш → id (животные, транспорт)
   inv_map.json       — хеш → id (чехлы, приманки)
   mission_map.json   — content-hash → id миссии (235 хэшей)
+  challenge_map.json — joaat(stat.ItemId) → id челленджа (80 записей; gen/gen_challenge_map.py)
   sync_watch.ps1     — сторож: запускает save_sync.js --watch и перезапускает при падении
   run_save_sync.cmd  — один проход вручную
 ```
@@ -175,33 +228,52 @@ scripts/save_sync/
 ## Структура
 
 ```
-install.bat / install.ps1     — установка и автозапуск
-plugins/checklist.asi         — мод (C++20, ~5.2 МБ, статическая линковка)
+install.bat / install.ps1     — установка (фото, карта, звуки, save_sync, автозапуск)
+update-2-2-0.bat / update.ps1 — обновление с любой предыдущей версии до 2.2.0 (прогресс сохраняется)
+uninstall.bat / uninstall.ps1 — удаление (прогресс сохраняется; -RemoveData — удалить и его)
+checklist-install-lib.ps1     — общие функции скриптов установки/обновления/удаления
+plugins/checklist.asi         — мод (C++20, ~6.6 МБ, статическая линковка)
 scripts/
   sounds/*.wav                — звуки (check, uncheck, click, tab, open, close, found, warn, gps)
-  save_sync/…                 — синхронизация с сейвом
+  save_sync/…                 — синхронизация с сейвом (save_sync.js, карты, sync_watch.ps1)
+  checklist_photos/<id>.jpg   — 2336 фото-превью (~48 МБ) — в архиве; в git не входят
+  checklist_map/map_L<k>_<c>_<r>.jpg — 2517 тайлов карты, 4 уровня (~73 МБ) — в архиве; в git не входят
+                                (собираются source/gen/gen_photos.py и source/gen/gen_map_tiles.py)
 docs/banner.png, docs/icon.png — баннер 1280×720 и иконка 256×256 (для PortWatch)
 docs/gallery/               — 16:9-картики галереи для PortWatch (собирает gen_docs_gallery.py)
 docs/screenshots/             — скриншоты для README
 source/                       — исходники C++ (src/), генераторы (gen/) и смоук-тест (tests/)
-dist/gta6-checklist-v2.1.3.zip — готовый архив
+dist/gta6-checklist-v2.2.0.zip — локально собранный архив (~112 МБ; без source/ и dist/); в git не входит
+                                (лимит GitHub 100 МБ на файл) — скачивайте его из Releases
 ```
+
+В архив `gta6-checklist-v2.2.0.zip` входит всё для установки: `install.bat`/`install.ps1`,
+`update-2-2-0.bat`/`update.ps1`, `uninstall.bat`/`uninstall.ps1`, `checklist-install-lib.ps1`,
+`plugins\checklist.asi`, `scripts\sounds`, `scripts\save_sync`, `scripts\checklist_photos`,
+`scripts\checklist_map`, `README.md`, `README_EN.md`, `CHANGELOG.md`, `LICENSE`, `docs\screenshots`.
+Исходники (`source/`) — только в репозитории.
 
 ## Сборка из исходников
 
-`source/gen/build.sh` — MinGW-w64 GCC 16 (UCRT, posix-seh), VISE SDK (header-only, `include/`).
+`source/gen/build.sh` — MinGW-w64 GCC 16 (UCRT, posix-seh), VISE SDK 1.2.0 (header-only, `include/`, ABI 1.11).
 Обязательно `-static`. Подробности — в `source/README.md`.
 
 Смоук-тест интерфейса без игры: `bash source/tests/build_smoke.sh` (фейковый draw-API, прогон всех
 вкладок, поиска, экспорта/импорта JSON и проверки обновлений).
 
-Офлайн-проверка: `vise-sdk-host.exe source/build/checklist.asi` →
-`cpp port initialized`, `ready: v2.1.3 — 8269 visible items (8781 total, 512 dupes merged) in 9 tabs, 429 sub-bits`,
+Офлайн-проверка: `vise-sdk-host.exe source/build/checklist.asi` (VISE 1.2.0) →
+`cpp port initialized`, `ready: v2.2.0 — 8269 visible items (8781 total, 512 dupes merged) in 10 tabs, 429 sub-bits`,
 `act: init rule set (20 rules)`, чистый shutdown.
 
 ## Что изменилось
 
 Смотри [CHANGELOG.md](CHANGELOG.md).
+
+## Кредиты
+
+- Карта, слой и значки меток: **Jean Ropke — GTAVIMap** (https://jeanropke.github.io/GTAVIMap/); изображения карты © Rockstar Games.
+- Некоторые идеи (заметки на карте, серые метки, всплывающие карточки, пресеты фильтров) вдохновлены **LootGoblin Tracker** (Matotoru).
+- Гайды и данные: GTABase, IGN, PowerPyx, GTA Wiki и сообщество GTA 6.
 
 ## Лицензия
 

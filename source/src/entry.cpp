@@ -58,6 +58,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         if (api.has_keyboard()) api.register_key(&on_key, nullptr, &g_h_key);
         if (api.has_events()) api.subscribe_event("checklist:weapon", &on_weapon, nullptr, &g_h_ev);
         cd::core_load_state();
+        cd::input_hook_start();
         std::string msg = "checklist: cpp port initialized (tick=" + std::to_string((int)vise_handle_valid(g_h_tick)) +
                           ", hud=" + std::to_string((int)vise_handle_valid(g_h_hud)) +
                           ", key=" + std::to_string((int)vise_handle_valid(g_h_key)) + ")";
@@ -73,6 +74,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     try {
         if (!cd::g_host || cd::g_host.get() != host) return;
         cd::core_shutdown_flush();
+        cd::input_hook_stop();
         if (vise_handle_valid(g_h_tick)) cd::g_host.unregister_tick(g_h_tick);
         if (vise_handle_valid(g_h_hud)) cd::g_host.unregister_hud(g_h_hud);
         if (vise_handle_valid(g_h_key)) cd::g_host.unregister_key(g_h_key);

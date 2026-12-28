@@ -3,11 +3,12 @@
 //
 // Читает свежий story-сейв (ASAV/JSAV, движок SaveCore из gta6-save-editor),
 // достаёт блок PlayerDiscoverables_2 (в нём лежат хеши изученных животных и
-// отсканированных машин), Inventory_2 (чехлы/приманки) и ScriptGameCompletion
-// (записи о пройденных миссиях) и кладёт список id чек-листа в почтовый ящик VISE:
+// отсканированных машин), Inventory_2 (чехлы/приманки), ScriptGameCompletion
+// (записи о пройденных миссиях) и Challenges (3000010d — выполненные челленджи)
+// и кладёт список id чек-листа в почтовый ящик VISE:
 //   %LOCALAPPDATA%\VISE\custom_menu_cmd.json
 // который мод читает через vise.menu.poll_cmd()
-// (формат: SYNC1|a=1,2,3|v=4,5|c=6,7|m=8,9).
+// (формат: SYNC1|a=1,2,3|v=4,5|c=6,7|m=8,9|h=3022,3023).
 //
 // Запуск:  node save_sync.js [--dry] [saves-папка]
 'use strict';
@@ -22,10 +23,15 @@ const INV_MAP = JSON.parse(fs.readFileSync(path.join(HERE, 'inv_map.json'), 'utf
 const BLOCK_DISCOVERABLES = 'dbf71c51'; // PlayerDiscoverables_2
 const BLOCK_INVENTORY = 'd3f59a5e'; // Inventory_2 (чехлы телефона, приманки и пр.)
 const BLOCK_COMPLETION = '5299e475'; // ScriptGameCompletion (записи о пройденных миссиях)
+const BLOCK_CHALLENGES = '3000010d'; // Challenges (8 категорий × 10 челленджей: bool выполнен)
 // mission_map.json: hex content-hash -> [id пунктов вкладки «Миссии»]
 let MISSION_MAP = { by_hash: {} };
 try { MISSION_MAP = JSON.parse(fs.readFileSync(path.join(HERE, 'mission_map.json'), 'utf8')); }
 catch (e) { console.error('save_sync: mission_map.json не прочитан: ' + e.message); }
+// challenge_map.json: hex joaat(stat.ItemId) -> id пункта вкладки «Испытания» (группы ch_*)
+let CHALLENGE_MAP = { by_hash: {} };
+try { CHALLENGE_MAP = JSON.parse(fs.readFileSync(path.join(HERE, 'challenge_map.json'), 'utf8')); }
+catch (e) { console.error('save_sync: challenge_map.json не прочитан: ' + e.message); }
 
 function collectNums(node, out) {
   if (typeof node === 'number') out.push(node);
@@ -39,6 +45,7 @@ function saveDirs() {
   if (env.APPDATA) out.push(path.join(env.APPDATA, 'app.skuza.vodka', 'data', '7952987A', 'saves'));
   if (env.LOCALAPPDATA) out.push(path.join(env.LOCALAPPDATA, 'larp', 'data', '7952987A', 'saves'));
   out.push(path.join('D:', 'Games', 'vodka', 'data', '7952987A', 'saves'));
+  out.push(path.join('D:', 'Games', 'LarpMoreBetter-0.8.1', 'data', '7952987A', 'saves'));
   return out.filter(p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } });
 }
 
@@ -163,7 +170,36 @@ function main(opts) {
     }
   } catch (e) { console.error('save_sync: ScriptGameCompletion: ' + e.message); }
   const ml = [...mIds].sort((x, y) => x - y);
-  const payload = 'SYNC1|a=' + al.join(',') + '|v=' + vl.join(',') + '|c=' + cl.join(',') + '|m=' + ml.join(',');
+
+  // Challenges (3000010d): $0x7a47cb05.$0x3000010d.$0x0d01aa6b = категории,
+  // в каждой $0x272d68ad = [{ $0xb96168ee: {$data:"0x<hash>"}, $0x5b6d61b8: true|false }]
+  // hash = joaat(stat.ItemId) из challenges.jsonl -> id пункта чек-листа (challenge_map.json)
+  const hIds = new Set();
+  let hTotal = 0, hKnown = 0, hDone = 0;
+  try {
+    const he = c.jsav && c.jsav.entries.find(e => (e.hash >>> 0).toString(16).padStart(8, '0') === BLOCK_CHALLENGES);
+    if (he) {
+      const doc3 = JSON.parse(he.text);
+      const root = ((doc3['$0x7a47cb05'] || {})['$0x3000010d']) || {};
+      const cats = root['$0x0d01aa6b'] || [];
+      for (const cat of cats) {
+        const arr = (cat && cat['$0x272d68ad']) || [];
+        for (const it of arr) {
+          const raw = it && it['$0xb96168ee'] && it['$0xb96168ee']['$data'];
+          if (!raw) continue;
+          hTotal++;
+          const hx = String(raw).replace(/^0x/i, '').toLowerCase().padStart(8, '0');
+          const id = (CHALLENGE_MAP.by_hash || {})[hx];
+          if (id === undefined) continue;
+          hKnown++;
+          if (it['$0x5b6d61b8'] === true) { hDone++; hIds.add(id); }
+        }
+      }
+    }
+  } catch (e) { console.error('save_sync: Challenges: ' + e.message); }
+  const hl = [...hIds].sort((x, y) => x - y);
+
+  const payload = 'SYNC1|a=' + al.join(',') + '|v=' + vl.join(',') + '|c=' + cl.join(',') + '|m=' + ml.join(',') + '|h=' + hl.join(',');
 
   const outDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'VISE');
   const outFile = path.join(outDir, 'custom_menu_cmd.json');
@@ -180,6 +216,7 @@ function main(opts) {
   console.log(`  записей в PlayerDiscoverables_2: ${total} (животные ${al.length}, транспорт ${vl.length}, прочих ${unknown})`);
   console.log(`  покупок из Inventory_2: ${cl.length}`);
   console.log(`  миссий из ScriptGameCompletion: записей ${mRecs}, опознано ${mKnown}, пунктов чек-листа ${ml.length}`);
+  console.log(`  челленджей из Challenges: записей ${hTotal}, опознано ${hKnown}, выполнено ${hDone}, пунктов ${hl.length}`);
   console.log(`  ${dry ? 'dry-run, не записано' : 'записано'}: ${outFile} (${payload.length} байт)`);
   return payload;
 }

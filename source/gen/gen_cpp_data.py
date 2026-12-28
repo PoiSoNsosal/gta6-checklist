@@ -50,7 +50,32 @@ CAT_EN = {
     'doubloon': 'Gold doubloons',
 }
 
-tabs = all_tabs()
+# 2.2.0: «Испытания» (вкладка 8) — только игровые челленджи (группы ch_*),
+# активности/спорт (t_*: прыжки, гонки, рыбалка, охота…) — отдельная вкладка 9,
+# одежда — вкладка 10. ID предметов 1..8781 не меняются (совместимость сохранений).
+tabs = []
+for _t, _mods in all_tabs():
+    if _t['code'] == 'activities':
+        _ch_mods, _t_mods = [], []
+        for _m in _mods:
+            _ch_g = [g for g in (_m.get('groups') or []) if g['code'].startswith('ch_')]
+            _t_g = [g for g in (_m.get('groups') or []) if g['code'].startswith('t_')]
+            _ch_i = [it for it in _m['items'] if str(it[3]).startswith('ch_')]
+            _t_i = [it for it in _m['items'] if str(it[3]).startswith('t_')]
+            if _ch_i:
+                _cm = dict(_m)
+                if _ch_g: _cm['groups'] = _ch_g
+                _cm['items'] = _ch_i
+                _ch_mods.append(_cm)
+            if _t_i:
+                _tm = dict(_m)
+                if _t_g: _tm['groups'] = _t_g
+                _tm['items'] = _t_i
+                _t_mods.append(_tm)
+        tabs.append((dict(_t, code='challenges', ru='Испытания'), _ch_mods))
+        tabs.append((dict(_t, code='activities', ru='Активности'), _t_mods))
+    else:
+        tabs.append((_t, _mods))
 items_out, groups_out, sub_strings, sub_strings_en, tab_rows = [], [], [], [], []
 
 cur_id = 0
@@ -83,6 +108,11 @@ for ti, (t, mods) in enumerate(tabs):
             info = g(9, '') or ''
             subs = g(10, '') or ''
             tabi = int(g(11, 0) or (ti + 1)) or (ti + 1)
+            if tabi == 9:
+                tabi = 10         # одежда: старая вкладка 9 → 10
+            if tabi == 8 and str(grp).startswith('t_'):
+                tabi = 9          # активности/спорт → новая вкладка 9
+            assert tabi == ti + 1, (it[0], tabi, ti + 1, grp)
             appear = g(12, '') or ''
             where = g(13, '') or ''
             approx = int(g(14, 0) or 0)
@@ -170,7 +200,7 @@ struct CDItem {
     uint32_t s_desc_en, s_info_en, s_appear_en, s_where_en, s_warn_en; // EN-переводы (0 = нет перевода)
     uint16_t id;          // 1..CD_TOTAL
     uint16_t subs_first;  // индекс первого суб-бита (0..428), 0xFFFF = нет подзадач
-    uint8_t  tabi;        // 1..9
+    uint8_t  tabi;        // 1..10 (8 Испытания, 9 Активности, 10 Одежда)
     uint8_t  flags;       // 1 missable, 2 ponr, 4 optional
     uint8_t  approx;
     uint8_t  subs_n;

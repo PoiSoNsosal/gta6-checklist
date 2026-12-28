@@ -1,6 +1,8 @@
 // UI: окно чек-листа на draw-API VISE (register_hud), ввод (мышь Win32 + register_key),
 // анимации (звёздный «созвездия»-фон, плавные ховеры, прогресс-бар, тосты), иконки (canvas).
 #include "app.h"
+#include "photos.h"
+#include "map_data.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <cmath>
@@ -543,8 +545,478 @@ static void settings_page(const Ctx& cc, double tnow) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// строка поиска (общая для списка и карты)
+// ---------------------------------------------------------------------------
+static void search_row(const Ctx& cc, double tnow) {
+    const G& g = cc.g;
+    auto P = [&](float v) { return v * g.S; };
+    const float L = P(26), R = g.vw - P(26);
+    float ysearch = P(160), sh = P(38);
+    {
+        float sw = g.vw - 2 * L;
+        bool hov = hover(L, ysearch, sw, sh);
+        if (hov && g_ms.clicked) g_ui.search_mode = true;
+        rect(g, L, ysearch, sw, sh, g_th.panel, 0.95f, P(11));
+        outline(g, L, ysearch, sw, sh, g_ui.search_mode ? g_th.accent : g_th.border,
+                g_ui.search_mode ? 0.95f : 0.65f, P(11), g_ui.search_mode ? P(2.0f) : P(1.2f));
+        icon(g, "search", L + P(10), ysearch + P(9), 19.f, g_th.dim, 0.9f);
+        std::string shown = g_ui.search;
+        if (g_ui.search_mode && (((int)(tnow * 2.0)) & 1)) shown += "|";
+        if (shown.empty()) text(g, L + P(36), ysearch + P(9), T("Поиск…  (Enter или клик; Tab — РУС/EN)", "Search…  (Enter or click; Tab — RU/EN)"), 16.5f, 0, g_th.dim, 0.75f);
+        else text(g, L + P(36), ysearch + P(9), shown, 16.5f, 0, g_th.text, 0.98f);
+        if (g_ui.search_mode) {
+            text(g, g.vw - L - P(14), ysearch + P(10), g_ui.lang_en ? "EN" : "RU", 15.f, 1, g_th.accent, 0.95f, 2);
+        } else if (!g_ui.search.empty()) {
+            text(g, g.vw - L - P(14), ysearch + P(10), std::to_string((int)g_ui.vis.size()) + T(" найдено", " found"), 15.f, 0, g_th.dim, 0.9f, 2);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Вкладка «Карта» (2.2.0): подложка GTAVIMap by Jean Ropke (imagery © Rockstar Games)
+// ---------------------------------------------------------------------------
+unsigned g_map_tabs_on = 0x2FEu;         // биты 1..MAP_FILTER_TABS: 1..7 + 9 (Активности); у Испытаний-челленджей нет координат
+bool     g_map_hide_done = false;
+
+// ---- тайлы подложки: пирамида уровней (map_data.h), кэш canvas'ов с LRU ----
+// VISE: kMaxLiveCanvases = 16 (атлас иконок 1 + фото на карте ≤ 2 + тайлы ≤ 12 = 15).
+// Грузим не больше одного нового тайла за кадр (декод JPEG 1024² + загрузка — десятки мс),
+// а не загрузившиеся тайлы запоминаем в негативном кэше: иначе stb-декод и create_canvas
+// повторялись каждый кадр для каждого видимого тайла (лаг карты в 2.2.0-dev).
+static std::unordered_map<int, uint32_t> g_mtiles;   // key: (lev<<12)|(col<<6)|row → canvas
+static std::deque<int> g_mt_lru;
+static std::unordered_set<int> g_mt_fail;             // ключи, которые не грузятся (нет файла/ошибка)
+static const int MAP_TILE_CAP = 12;
+static const int MAP_TILE_LOADS_PER_FRAME = 1;
+static int   g_mt_loads_frame = 0;
+static int   g_mt_created = 0, g_mt_failed = 0;
+static float g_map_cx = -2400.f, g_map_cy = 800.f;
+static float g_map_zoom = 1.0f;
+static float g_map_zoom_max = 34.0f;
+static int   g_map_sel = 0, g_map_hover = 0;
+static int   g_map_lev_cur = 0;
+static bool  g_map_drag = false;
+static float g_map_drag_x = 0, g_map_drag_y = 0, g_map_drag_cx = 0, g_map_drag_cy = 0;
+static const vise_draw_api_v1* g_last_draw = nullptr;
+
+static int mt_key(int lev, int col, int row) { return (lev << 12) | (col << 6) | row; }
+
+static void mt_destroy_oldest() {
+    if (g_mt_lru.empty()) return;
+    int old = g_mt_lru.front(); g_mt_lru.pop_front();
+    auto oit = g_mtiles.find(old);
+    if (oit != g_mtiles.end()) {
+        if (oit->second && g_last_draw) g_last_draw->destroy_canvas(g_last_draw->ctx, oit->second);
+        g_mtiles.erase(oit);
+    }
+}
+
+void map_unload() {
+    if (g_last_draw) {
+        for (auto& kv : g_mtiles) if (kv.second) g_last_draw->destroy_canvas(g_last_draw->ctx, kv.second);
+    }
+    if (g_mt_created || g_mt_failed)
+        log_line("map: тайлов загружено " + std::to_string(g_mt_created) + ", не загружено " + std::to_string(g_mt_failed));
+    g_mtiles.clear();
+    g_mt_lru.clear();
+    g_mt_fail.clear();
+    g_mt_loads_frame = 0;
+    g_mt_created = g_mt_failed = 0;
+    photo_set_cache_limit(8, g_last_draw);
+}
+
+static uint32_t map_tile_get(int lev, int col, int row) {
+    if (!g_last_draw) return 0;
+    int key = mt_key(lev, col, row);
+    auto it = g_mtiles.find(key);
+    if (it != g_mtiles.end()) {
+        for (size_t i = 0; i < g_mt_lru.size(); i++) if (g_mt_lru[i] == key) { g_mt_lru.erase(g_mt_lru.begin() + i); break; }
+        g_mt_lru.push_back(key);
+        return it->second;
+    }
+    if (g_mt_fail.count(key)) return 0;
+    if (g_mt_loads_frame >= MAP_TILE_LOADS_PER_FRAME) return 0;
+    char nm[64];
+    snprintf(nm, sizeof nm, "map_L%d_%d_%d.jpg", lev, col, row);
+    std::string path = scripts_dir() + "checklist_map\\" + nm;
+    if (GetFileAttributesA(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        g_mt_fail.insert(key); g_mt_failed++;
+        return 0;
+    }
+    // место под новый canvas готовим ДО create_canvas: на лимите 16 создание иначе падает
+    while ((int)g_mtiles.size() >= MAP_TILE_CAP) mt_destroy_oldest();
+    g_mt_loads_frame++;
+    uint32_t cv = jpeg_canvas_file(g_last_draw, path);
+    if (!cv) {
+        g_mt_fail.insert(key); g_mt_failed++;
+        if (g_mt_failed <= 3) log_line("map: тайл не загружен " + std::string(nm));
+        return 0;
+    }
+    g_mtiles[key] = cv;
+    g_mt_lru.push_back(key);
+    g_mt_created++;
+    return cv;
+}
+
+static void map_zoom_step(int dir) {
+    g_map_zoom = dir > 0 ? std::min(g_map_zoom_max, g_map_zoom * 1.25f)
+                         : std::max(0.5f, g_map_zoom / 1.25f);
+}
+
+// значок метки (как на карте jeanropke): по группе/вкладке
+static const char* map_icon_for(const CDItem& it) {
+    const char* gp = sstr(it.s_grp);
+    if (std::strncmp(gp, "card-", 5) == 0) return "mcard";
+    if (std::strcmp(gp, "c_meteor") == 0) return "mmeteor";
+    if (std::strcmp(gp, "c_watch") == 0) return "mwatch";
+    if (std::strcmp(gp, "c_mag") == 0) return "mbook";
+    if (std::strcmp(gp, "c_flamingo") == 0) return "mflam";
+    if (std::strcmp(gp, "c_playlist") == 0) return "mnote";
+    if (std::strcmp(gp, "c_medit") == 0) return "mmedit";
+    if (std::strcmp(gp, "c_murals") == 0) return "mcam";
+    if (std::strcmp(gp, "c_waink_scul") == 0) return "mflower";
+    if (std::strcmp(gp, "c_waink_cur") == 0) return "mstar";
+    if (std::strcmp(gp, "c_waink_land") == 0) return "mland";
+    if (std::strcmp(gp, "c_ahol") == 0) return "mmoon";
+    if (std::strcmp(gp, "t_basejump") == 0) return "mpara";
+    if (std::strcmp(gp, "t_race") == 0 || std::strcmp(gp, "t_racechal") == 0 || std::strcmp(gp, "t_drone") == 0) return "mrace";
+    if (std::strcmp(gp, "t_fishing") == 0 || std::strcmp(gp, "a_fishing") == 0) return "mfish";
+    switch (it.tabi) {
+        case 1: return "mcrim";
+        case 2: return "mweapon";
+        case 3: return "mcar";
+        case 4: return "mfish";
+        case 5: return "mchest";
+        case 6: return "msafe";
+        case 7: return "mgym";
+        case 8: return "mramp";
+        case 9: return "mramp";
+    }
+    return "mramp";
+}
+
+static const float* map_tab_col(int tab) {
+    static const float COL[9][3] = {
+        {0.65f, 0.42f, 1.00f}, {1.00f, 0.70f, 0.36f}, {0.39f, 0.86f, 0.81f}, {0.49f, 0.89f, 0.55f},
+        {1.00f, 0.85f, 0.35f}, {1.00f, 0.48f, 0.36f}, {0.60f, 0.75f, 1.00f}, {0.90f, 0.62f, 0.95f},
+        {0.95f, 0.47f, 0.62f},
+    };
+    if (tab < 1) tab = 1;
+    if (tab > 9) tab = 9;
+    return COL[tab - 1];
+}
+
+static void map_view(const Ctx& cc, double tnow) {
+    const G& g = cc.g;
+    const auto* d = g.d;
+    auto P = [&](float v) { return v * g.S; };
+    const float L = P(26), R = g.vw - P(26);
+
+    // ---- чипы: вкладки-фильтры + «скрыть найденное» ----
+    // чипы только для вкладок с координатами: 1..7 + 9 «Активности» (у «Испытаний»-челленджей меток нет)
+    float ychip = P(120), chh = P(30);
+    {
+        float x = L;
+        static const int CHIP_TABS[8] = {1, 2, 3, 4, 5, 6, 7, 9};
+        static const char* S_RU[8] = {"Миссии", "Оружие", "Транспорт", "Животные", "Коллекции", "Ограбления", "Спортзалы", "Активности"};
+        static const char* S_EN[8] = {"Missions", "Weapons", "Vehicles", "Animals", "Collections", "Robberies", "Gyms", "Activities"};
+        for (int ci = 0; ci < 8; ci++) {
+            int t = CHIP_TABS[ci];
+            const char* lbl = g_ui.lang_en ? S_EN[ci] : S_RU[ci];
+            bool on = ((g_map_tabs_on >> t) & 1u) != 0;
+            float tw = mtext(g, lbl, 14.f, 1) + P(22);
+            if (button(cc, x, ychip, tw, chh, lbl, on, 14.f, 1)) { g_map_tabs_on ^= (1u << t); g_ui.vis_dirty = true; }
+            x += tw + P(6);
+        }
+        if (button(cc, x, ychip, P(190), chh, T("Скрыть найденное", "Hide found"), g_map_hide_done, 14.f, 1)) {
+            g_map_hide_done = !g_map_hide_done; g_ui.vis_dirty = true;
+        }
+    }
+
+    search_row(cc, tnow);
+
+    // ---- поле карты ----
+    const float vy0 = P(206), vy1 = g.vh - P(62);
+    const float vx0 = P(16), vx1 = g.vw - P(16);
+    const float vw = vx1 - vx0, vh = vy1 - vy0;
+    const float fit = std::min(vw / CD_MAP_WW, vh / CD_MAP_WH);
+    const float s = fit * g_map_zoom;
+    const bool in_field = hover(vx0, vy0, vw, vh);
+
+    g_mt_loads_frame = 0;
+    photo_set_cache_limit(2, d);   // лишние canvas'ы фото уничтожаем сразу — освобождаем слоты под тайлы
+
+    rect(g, vx0, vy0, vw, vh, g_th.panel, 0.92f, P(10));
+    outline(g, vx0, vy0, vw, vh, g_th.border, 0.7f, P(10), P(1.0f));
+
+    bool clip = d->size >= offsetof(vise_draw_api_v1, pop_clip_rect) + sizeof(void*) && d->push_clip_rect && d->pop_clip_rect;
+    if (clip) d->push_clip_rect(d->ctx, vx0, vy0, vw, vh);
+
+    // ---- подложка: уровень по масштабу (ближайший в log-шкале) + видимые тайлы ----
+    {
+        int lev = CD_MAP_NLEV - 1;
+        float best = 1e9f;
+        for (int k = 0; k < CD_MAP_NLEV; k++) {
+            float v = s * CD_MAP_LEV[k].upp;
+            if (v < 1e-6f) continue;
+            float sc = std::fabs(std::log2(v));
+            if (sc < best) { best = sc; lev = k; }
+        }
+        g_map_lev_cur = lev;
+        const CDMapLev& LV = CD_MAP_LEV[lev];
+        const float tw = (float)CD_MAP_TW * LV.upp;          // тайл в юнитах
+        const float ts = tw * s;                             // тайл на экране, px
+        const float vl = g_map_cx - (vw * 0.5f) / s;
+        const float vr = g_map_cx + (vw * 0.5f) / s;
+        const float vt = g_map_cy + (vh * 0.5f) / s;
+        const float vb = g_map_cy - (vh * 0.5f) / s;
+        int i0 = (int)std::floor((vl - CD_MAP_X0) / tw), i1 = (int)std::floor((vr - CD_MAP_X0) / tw);
+        int j0 = (int)std::floor((CD_MAP_Y0 - vt) / tw), j1 = (int)std::floor((CD_MAP_Y0 - vb) / tw);
+        i0 = std::max(0, i0); j0 = std::max(0, j0);
+        i1 = std::min(LV.cols - 1, i1); j1 = std::min(LV.rows - 1, j1);
+        for (int j = j0; j <= j1; j++) {
+            for (int i = i0; i <= i1; i++) {
+                float wx = CD_MAP_X0 + (float)i * tw;
+                float wy = CD_MAP_Y0 - (float)j * tw;
+                float sx = vx0 + vw * 0.5f + (wx - g_map_cx) * s;
+                float sy = vy0 + vh * 0.5f - (wy - g_map_cy) * s;
+                uint32_t cv = map_tile_get(lev, i, j);
+                if (cv) {
+                    d->draw_canvas(d->ctx, cv, sx, sy, ts + 0.5f, ts + 0.5f, 1.f, 1.f, 1.f, 1.f);
+                    continue;
+                }
+                // тайл ещё грузится (или отсутствует) — показываем, если есть в кэше, более грубый уровень
+                if (!clip) continue;
+                float cwx = CD_MAP_X0 + ((float)i + 0.5f) * tw;
+                float cwy = CD_MAP_Y0 - ((float)j + 0.5f) * tw;
+                for (int k = lev - 1; k >= 0; k--) {
+                    const CDMapLev& PK = CD_MAP_LEV[k];
+                    float ptw = (float)CD_MAP_TW * PK.upp;
+                    int pi = (int)std::floor((cwx - CD_MAP_X0) / ptw);
+                    int pj = (int)std::floor((CD_MAP_Y0 - cwy) / ptw);
+                    if (pi < 0 || pj < 0 || pi >= PK.cols || pj >= PK.rows) continue;
+                    auto pit = g_mtiles.find(mt_key(k, pi, pj));
+                    if (pit == g_mtiles.end() || !pit->second) continue;
+                    float ptw_s = ptw * s;
+                    float psx = vx0 + vw * 0.5f + (CD_MAP_X0 + (float)pi * ptw - g_map_cx) * s;
+                    float psy = vy0 + vh * 0.5f - (CD_MAP_Y0 - (float)pj * ptw - g_map_cy) * s;
+                    float cx0 = std::max(vx0, sx), cy0 = std::max(vy0, sy);
+                    float cx1 = std::min(vx1, sx + ts), cy1 = std::min(vy1, sy + ts);
+                    if (cx1 <= cx0 || cy1 <= cy0) break;
+                    d->push_clip_rect(d->ctx, cx0, cy0, cx1 - cx0, cy1 - cy0);
+                    d->draw_canvas(d->ctx, pit->second, psx, psy, ptw_s + 0.5f, ptw_s + 0.5f, 1.f, 1.f, 1.f, 1.f);
+                    d->pop_clip_rect(d->ctx);
+                    break;
+                }
+            }
+        }
+    }
+
+    // ---- метки: значки GTAVIMap (как на карте jeanropke); при большом числе — точки с прореживанием ----
+    int hover = 0;
+    float best_d2 = P(10) * P(10);
+    struct MVis { uint16_t id; float sx, sy; };
+    static std::vector<MVis> mvis;
+    mvis.clear();
+    for (uint16_t id : g_ui.vis) {
+        const CDItem& it = item(id);
+        float sx = vx0 + vw * 0.5f + (it.x - g_map_cx) * s;
+        float sy = vy0 + vh * 0.5f - (it.y - g_map_cy) * s;
+        if (sx < vx0 - P(2) || sx > vx1 + P(2) || sy < vy0 - P(2) || sy > vy1 + P(2)) continue;
+        mvis.push_back(MVis{id, sx, sy});
+        if (in_field) {
+            float dx = sx - g_ms.x, dy = sy - g_ms.y;
+            float dd = dx * dx + dy * dy;
+            if (dd < best_d2) { best_d2 = dd; hover = id; }
+        }
+    }
+    if (mvis.size() <= 700) {
+        const float isz = 15.f;                       // в «px» до *S (icon() сам умножает на S)
+        const float ih = isz * 0.5f * g.S;
+        for (auto& m : mvis) {
+            const CDItem& it = item(m.id);
+            bool dn = g_done[m.id] != 0;
+            bool sel = (m.id == g_map_sel);
+            if (sel) {
+                float r = ih * 1.12f;
+                rect(g, m.sx - r, m.sy - r, r * 2.f, r * 2.f, g_th.text, 0.92f, r * 0.5f);
+            }
+            icon(g, map_icon_for(it), m.sx - ih, m.sy - ih, isz, dn ? g_th.dim : map_tab_col(it.tabi), dn ? 0.6f : 0.96f);
+        }
+    } else {
+        // далеко/много меток: дешёвые точки (без скруглений), прореживание по сетке 4px
+        const float dsz = P(3.0f);
+        std::unordered_set<int> seen;
+        seen.reserve(mvis.size() / 2 + 16);
+        for (auto& m : mvis) {
+            int cx = (int)(m.sx / P(4.0f)), cy = (int)(m.sy / P(4.0f));
+            int key = (cx << 12) ^ cy;
+            if (!seen.insert(key).second) continue;
+            const CDItem& it = item(m.id);
+            bool dn = g_done[m.id] != 0;
+            const float* col = dn ? g_th.dim : map_tab_col(it.tabi);
+            rect(g, m.sx - dsz * 0.5f, m.sy - dsz * 0.5f, dsz, dsz, col, dn ? 0.5f : 0.92f, 0.f);
+            if (m.id == g_map_sel) {
+                float r = dsz * 1.6f;
+                outline(g, m.sx - r, m.sy - r, r * 2.f, r * 2.f, g_th.text, 0.9f, 0.f, P(1.2f));
+            }
+        }
+    }
+    g_map_hover = hover;
+
+    // ---- клик/перетаскивание ----
+    if (in_field && g_ms.clicked) {
+        if (hover) { g_map_sel = hover; sfx("click"); }
+        else { g_map_drag = true; g_map_drag_x = g_ms.x; g_map_drag_y = g_ms.y; g_map_drag_cx = g_map_cx; g_map_drag_cy = g_map_cy; }
+    }
+    if (g_map_drag) {
+        if (!g_ms.down) g_map_drag = false;
+        else {
+            g_map_cx = g_map_drag_cx - (g_ms.x - g_map_drag_x) / s;
+            g_map_cy = g_map_drag_cy + (g_ms.y - g_map_drag_y) / s;
+        }
+    }
+    if (clip) d->pop_clip_rect(d->ctx);
+
+    // ---- подсказка при наведении ----
+    if (hover) {
+        const CDItem& it = item(hover);
+        std::string nm = display_name(it);
+        bool dn = g_done[hover] != 0;
+        std::string sub = dn ? T("отмечено", "done") : T("не отмечено", "not done");
+        float tw = std::max(mtext(g, nm, 15.f, 1), mtext(g, sub, 13.f, 0)) + P(26);
+        float th = P(48);
+        float tx = std::min(g_ms.x + P(16), vx1 - tw - P(4));
+        float ty = std::min(g_ms.y + P(12), vy1 - th - P(4));
+        if (tx < vx0) tx = vx0;
+        if (ty < vy0) ty = vy0;
+        rect(g, tx, ty, tw, th, g_th.bg, 0.95f, P(8));
+        outline(g, tx, ty, tw, th, g_th.accent, 0.7f, P(8), P(1.0f));
+        text(g, tx + P(12), ty + P(6), nm, 15.f, 1, g_th.text, 0.98f);
+        text(g, tx + P(12), ty + P(26), sub, 13.f, 0, dn ? g_th.good : g_th.dim, 0.95f);
+    }
+
+    // ---- карточка выбранной метки ----
+    if (g_map_sel > 0 && g_map_sel <= CD_TOTAL) {
+        const CDItem& it = item(g_map_sel);
+        float pw = P(360), ph = P(470);
+        float px0 = vx1 - pw - P(12), py0 = vy0 + P(12);
+        if (px0 < vx0 + P(12)) px0 = vx0 + P(12);
+        bool dn = g_done[g_map_sel] != 0;
+        rect(g, px0, py0, pw, ph, g_th.bg, 0.94f, P(12));
+        outline(g, px0, py0, pw, ph, dn ? g_th.good : g_th.accent, 0.7f, P(12), P(1.2f));
+        float y = py0 + P(12);
+        if (photo_has(g_map_sel)) {
+            // фото вписываем в рамку 16:9 с сохранением натуральных пропорций (без растяжения), по центру
+            int nw = 0, nh = 0;
+            uint32_t cv = photo_canvas_ex(d, g_map_sel, &nw, &nh);
+            if (cv && nw > 0 && nh > 0) {
+                float iw = pw - P(24), ih = iw * 90.f / 160.f;
+                float bx = px0 + P(12);
+                rect(g, bx, y, iw, ih, g_th.panel2, 0.85f, P(8));
+                outline(g, bx, y, iw, ih, g_th.border, 0.7f, P(8), P(1.0f));
+                float k = std::min(iw / (float)nw, ih / (float)nh);
+                float dw = (float)nw * k, dh = (float)nh * k;
+                d->draw_canvas(d->ctx, cv, bx + (iw - dw) * 0.5f, y + (ih - dh) * 0.5f, dw, dh, 1.f, 1.f, 1.f, 1.f);
+                y += ih + P(8);
+            }
+        }
+        for (auto& l : wrap_text(display_name(it), 34, 3)) { text(g, px0 + P(12), y, l, 16.f, 1, g_th.text, 0.98f); y += P(21); }
+        text(g, px0 + P(12), y, group_label(it.tabi, sstr(it.s_grp)), 13.f, 0, g_th.accent, 0.9f); y += P(20);
+        {
+            char cb[64]; snprintf(cb, sizeof cb, "%.0f, %.0f", it.x, it.y);
+            text(g, px0 + P(12), y, cb, 13.f, 0, g_th.dim, 0.9f); y += P(20);
+        }
+        const char* desc = sen(it.s_desc_en, it.s_desc);
+        const char* wn = sen(it.s_warn_en, it.s_warn);
+        if (wn[0]) for (auto& l : wrap_text(wn, 34, 3)) { text(g, px0 + P(12), y, l, 13.f, 0, g_th.orange, 0.92f); y += P(18); }
+        if (desc[0]) for (auto& l : wrap_text(desc, 34, 6)) { text(g, px0 + P(12), y, l, 13.f, 0, g_th.text, 0.85f); y += P(18); }
+        float by = py0 + ph - P(46);
+        if (button(cc, px0 + P(12), by, P(150), P(34), dn ? T("Отмечено", "Done") : T("Отметить", "Mark done"), dn, 14.f, 1)) {
+            set_done(g_map_sel, !dn); sfx(dn ? "uncheck" : "check");
+        }
+        if (button(cc, px0 + P(168), by, P(86), P(34), "GPS", false, 14.f, 1, "gps")) request_waypoint(it);
+        if (button(cc, px0 + P(260), by, P(88), P(34), T("К списку", "Open"), false, 13.5f, 1)) {
+            int tab = it.tabi; if (tab < 1 || tab > TABS_N) tab = 1;
+            if (g_ui.tab != tab) switch_tab(tab);
+            g_ui.expanded.insert(g_map_sel);
+            g_ui.search = display_name(it);
+            g_ui.vis_dirty = true;
+            g_ui.scroll = 0;
+        }
+    }
+
+    // ---- кнопки масштаба ----
+    {
+        float bx = vx0 + P(12), by = vy1 - P(42);
+        if (button(cc, bx, by, P(36), P(32), "+", false, 17.f, 1)) map_zoom_step(+1);
+        if (button(cc, bx + P(40), by, P(36), P(32), "-", false, 17.f, 1)) map_zoom_step(-1);
+        if (button(cc, bx + P(84), by, P(120), P(32), T("Сброс", "Reset"), false, 14.f, 1)) { g_map_zoom = 1.0f; g_map_cx = -2400.f; g_map_cy = 800.f; }
+        if (g_player_has && button(cc, bx + P(212), by, P(130), P(32), T("Я здесь", "My pos"), false, 14.f, 1)) {
+            g_map_cx = g_px; g_map_cy = g_py; g_map_zoom = std::max(g_map_zoom, 2.5f);
+        }
+        char zb[64]; snprintf(zb, sizeof zb, "x%.2f", g_map_zoom);
+        text(g, bx + P(352), by + P(8), zb, 13.f, 0, g_th.dim, 0.85f);
+        text(g, vx1 - P(12), vy0 + P(10), std::to_string((int)g_ui.vis.size()) + T(" меток", " markers"), 13.f, 0, g_th.dim, 0.8f, 2);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// колесо мыши: глобальный WH_MOUSE_LL-хук (VISE не отдаёт плагину WM_MOUSEWHEEL).
+// Ловит и настоящую мышь, и AHK-эмуляцию (SendInput/Click WheelUp) — «AHK работает».
+// ---------------------------------------------------------------------------
+static std::atomic<int> g_wheel_acc{0};
+static std::atomic<int> g_hook_status{0};   // 0 = запускается/остановлен, 1 = установлен, -1 = ошибка
+static std::atomic<unsigned long> g_hook_err{0};
+static bool g_hook_logged = false;
+static HHOOK g_mhook = nullptr;
+static DWORD g_mhook_tid = 0;
+
+static LRESULT CALLBACK mouse_ll_proc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION && wParam == WM_MOUSEWHEEL) {
+        const MSLLHOOKSTRUCT* ms = (const MSLLHOOKSTRUCT*)lParam;
+        g_wheel_acc.fetch_add(GET_WHEEL_DELTA_WPARAM(ms->mouseData), std::memory_order_relaxed);
+    }
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+
+static DWORD WINAPI mouse_hook_thread(LPVOID) {
+    g_mhook_tid = GetCurrentThreadId();
+    HMODULE hm = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       (LPCWSTR)&mouse_ll_proc, &hm);
+    g_mhook = SetWindowsHookExW(WH_MOUSE_LL, mouse_ll_proc, hm, 0);
+    if (g_mhook) g_hook_status.store(1);
+    else { g_hook_err.store((unsigned long)GetLastError()); g_hook_status.store(-1); }
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    if (g_mhook) { UnhookWindowsHookEx(g_mhook); g_mhook = nullptr; }
+    return 0;
+}
+
+static bool g_hook_started = false;
+void input_hook_start() {
+    if (g_hook_started) return;
+    g_hook_started = true;
+    g_hook_status.store(0);
+    g_hook_err.store(0);
+    g_hook_logged = false;
+    CreateThread(nullptr, 0, mouse_hook_thread, nullptr, 0, nullptr);
+}
+void input_hook_stop() {
+    if (!g_hook_started) return;
+    g_hook_started = false;
+    if (g_mhook_tid) PostThreadMessageW(g_mhook_tid, WM_QUIT, 0, 0);
+    g_mhook_tid = 0;
+    g_hook_status.store(0);
+}
+int input_wheel_take() { return g_wheel_acc.exchange(0, std::memory_order_relaxed); }
+int input_hook_active() { return g_hook_status.load(); }
+
 void ui_frame(const vise_draw_api_v1* draw) {
     if (!draw) return;
+    g_last_draw = draw;
     G g; g.d = draw; g.vw = draw->viewport_width; g.vh = draw->viewport_height;
     g.S = std::max(0.62f, std::min(2.6f, g.vh / 1080.0f)) * 1.3f;
     auto P = [&](float v) { return v * g.S; };
@@ -557,6 +1029,12 @@ void ui_frame(const vise_draw_api_v1* draw) {
     read_theme();
     icons_ensure(g);
     poll_mouse(g);
+    // один раз пишем в лог итог установки LL-хука колеса (диагностика: работает ли ловля AHK/мыши)
+    if (!g_hook_logged) {
+        int hs = g_hook_status.load();
+        if (hs > 0) { g_hook_logged = true; log_line("input: WH_MOUSE_LL hook installed (wheel: mouse + AHK)"); }
+        else if (hs < 0) { g_hook_logged = true; log_line("input: WH_MOUSE_LL hook FAILED, err=" + std::to_string(g_hook_err.load())); }
+    }
 
     std::lock_guard<std::recursive_mutex> lk(g_m);
 
@@ -596,6 +1074,28 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 else if (e.vk == VK_LEFT) switch_tab(std::max(1, g_ui.tab - 1));
                 else if (e.vk == VK_RIGHT) switch_tab(g_ui.tab >= SETTINGS_TAB ? 1 : g_ui.tab + 1);
                 else if (e.vk == VK_RETURN) { if (g_ui.tab != SETTINGS_TAB) g_ui.search_mode = true; }
+                else if (e.vk == VK_OEM_PLUS || e.vk == VK_ADD || e.vk == VK_NUMPAD8) {
+                    if (g_ui.tab == MAP_TAB) map_zoom_step(+1);
+                    else if (g_ui.tab != SETTINGS_TAB) g_ui.scroll = std::max(0, g_ui.scroll - 3);
+                }
+                else if (e.vk == VK_OEM_MINUS || e.vk == VK_SUBTRACT || e.vk == VK_NUMPAD2) {
+                    if (g_ui.tab == MAP_TAB) map_zoom_step(-1);
+                    else if (g_ui.tab != SETTINGS_TAB) g_ui.scroll = std::min(std::max(0, (int)g_ui.vis.size() - 1), g_ui.scroll + 3);
+                }
+            }
+        }
+    }
+    // колесо мыши: на карте — зум, в списке — прокрутка (ловит и настоящую мышь, и AHK-эмуляцию)
+    {
+        int wd = input_wheel_take();
+        if (g_ui.open && wd != 0 && !g_ui.search_mode) {
+            int notches = wd / WHEEL_DELTA;
+            if (notches == 0) notches = wd > 0 ? 1 : -1;
+            if (g_ui.tab == MAP_TAB) {
+                for (int i = 0, n = std::min(3, std::abs(notches)); i < n; i++) map_zoom_step(notches > 0 ? +1 : -1);
+            } else if (g_ui.tab != SETTINGS_TAB) {
+                int n = (int)g_ui.vis.size();
+                g_ui.scroll = std::max(0, std::min(std::max(0, n - 1), g_ui.scroll - notches * 3));
             }
         }
     }
@@ -646,16 +1146,27 @@ void ui_frame(const vise_draw_api_v1* draw) {
         // ---- вкладки (с плавно переезжающим выделением) ----
         {
             float y = P(76), h = P(36);
-            static const char* TAB_ICON[11] = {"missions", "weapons", "vehicles", "animals", "collections",
-                                               "robberies", "gyms", "activities", "clothing", "map", "settings"};
-            static float tabx[12], tabw[12];
+            static const char* TAB_ICON[12] = {"missions", "weapons", "vehicles", "animals", "collections",
+                                               "robberies", "gyms", "star", "activities", "clothing", "map", "settings"};
+            static float tabx[14], tabw[14];
             static float hx = 0.f, hw = 0.f;
             static bool hinit = false;
+            // подбор размера: 12 вкладок должны уместиться в строку при любом разрешении/языке.
+            // pad = левая зона под иконку P(36) + правый отступ (не меньше P(4)).
+            float avail = R - L + P(4);
+            float pad = P(48), fs = 16.f;
+            for (int pass = 0; pass < 20; pass++) {
+                float sum = 0.f;
+                for (int t = 1; t <= SETTINGS_TAB; t++) sum += mtext(g, tab_title(t), fs, 1) + pad + P(4);
+                if (sum - P(4) <= avail) break;
+                if (fs > 11.f) fs = std::max(11.f, fs - 0.5f);   // сначала чуть уменьшаем шрифт
+                else pad = std::max(P(40), pad - P(1));          // потом сжимаем правый отступ
+            }
             float x = L;
             int nt = 0;
             for (int t = 1; t <= SETTINGS_TAB; t++) {
                 std::string nm = tab_title(t);
-                float tw = mtext(g, nm, 16.f, 1) + P(60);
+                float tw = mtext(g, nm, fs, 1) + pad;
                 if (x + tw > R + P(4)) break;
                 tabx[t] = x; tabw[t] = tw; nt = t;
                 x += tw + P(4);
@@ -673,7 +1184,7 @@ void ui_frame(const vise_draw_api_v1* draw) {
                     bool hov = hover(tabx[t], y, tabw[t], h);
                     if (!act && hov) rect(g, tabx[t], y, tabw[t], h, g_th.accent, 0.09f, P(9));
                     icon(g, TAB_ICON[t - 1], tabx[t] + P(9), y + P(8), 19.f, act ? g_th.accent : g_th.dim, act ? 1.f : 0.9f);
-                    text(g, tabx[t] + P(36), y + P(7), tab_title(t), 16.f, 1, act ? g_th.text : g_th.dim, act ? 1.f : 0.92f);
+                    text(g, tabx[t] + P(36), y + P(7) + (16.f - fs) * 0.5f * g.S, tab_title(t), fs, 1, act ? g_th.text : g_th.dim, act ? 1.f : 0.92f);
                     if (hov && g_ms.clicked) switch_tab(t);
                 }
             }
@@ -681,6 +1192,8 @@ void ui_frame(const vise_draw_api_v1* draw) {
 
         if (g_ui.tab == SETTINGS_TAB) {
             settings_page(cc, tnow);
+        } else if (g_ui.tab == MAP_TAB) {
+            map_view(cc, tnow);
         } else {
         // ---- строки фильтров ----
         float ychip = P(120), chh = P(30);
@@ -757,25 +1270,7 @@ void ui_frame(const vise_draw_api_v1* draw) {
         }
 
         // ---- поиск ----
-        float ysearch = P(160), sh = P(38);
-        {
-            float sw = g.vw - 2 * L;
-            bool hov = hover(L, ysearch, sw, sh);
-            if (hov && g_ms.clicked) g_ui.search_mode = true;
-            rect(g, L, ysearch, sw, sh, g_th.panel, 0.95f, P(11));
-            outline(g, L, ysearch, sw, sh, g_ui.search_mode ? g_th.accent : g_th.border,
-                    g_ui.search_mode ? 0.95f : 0.65f, P(11), g_ui.search_mode ? P(2.0f) : P(1.2f));
-            icon(g, "search", L + P(10), ysearch + P(9), 19.f, g_th.dim, 0.9f);
-            std::string shown = g_ui.search;
-            if (g_ui.search_mode && (((int)(tnow * 2.0)) & 1)) shown += "|";
-            if (shown.empty()) text(g, L + P(36), ysearch + P(9), T("Поиск…  (Enter или клик; Tab — РУС/EN)", "Search…  (Enter or click; Tab — RU/EN)"), 16.5f, 0, g_th.dim, 0.75f);
-            else text(g, L + P(36), ysearch + P(9), shown, 16.5f, 0, g_th.text, 0.98f);
-            if (g_ui.search_mode) {
-                text(g, g.vw - L - P(14), ysearch + P(10), g_ui.lang_en ? "EN" : "RU", 15.f, 1, g_th.accent, 0.95f, 2);
-            } else if (!g_ui.search.empty()) {
-                text(g, g.vw - L - P(14), ysearch + P(10), std::to_string((int)g_ui.vis.size()) + T(" найдено", " found"), 15.f, 0, g_th.dim, 0.9f, 2);
-            }
-        }
+        search_row(cc, tnow);
 
         // ---- список карточек ----
         float yl0 = P(206), yl1 = g.vh - P(62);
@@ -806,14 +1301,17 @@ void ui_frame(const vise_draw_api_v1* draw) {
                 const char* desc = sen(it.s_desc_en, it.s_desc);
                 const char* wn = sen(it.s_warn_en, it.s_warn);
                 const char* wh = sen(it.s_where_en, it.s_where);
-                if (exp && desc[0]) desc_lines = (int)wrap_text(desc, 96, 6).size();
-                if (exp && wn[0]) warn_lines = (int)wrap_text(wn, 96, 4).size();
-                if (exp && wh[0]) where_lines = (int)wrap_text(wh, 96, 3).size();
+                if (exp && desc[0]) desc_lines = (int)wrap_text(desc, 92, 6).size();
+                if (exp && wn[0]) warn_lines = (int)wrap_text(wn, 92, 4).size();
+                if (exp && wh[0]) where_lines = (int)wrap_text(wh, 92, 3).size();
                 bool has_head = (it.ch > 0 || sstr(it.s_grp)[0]);
                 bool has_who = (it.who == 'L' || it.who == 'J');
                 bool has_buttons = (it.x != 0 || it.y != 0 || it.tabi == 2);
                 int h_lines = desc_lines + warn_lines + where_lines + (has_head ? 1 : 0) + (has_who ? 1 : 0);
-                float ch_h = P(46) + (exp ? P(10) + P(21) * h_lines + P(23) * it.subs_n + (has_buttons ? P(46) : 0) : 0);
+                bool has_photo = exp && photo_has(id);
+                float exp_h = P(10) + P(21) * h_lines + P(23) * it.subs_n + (has_buttons ? P(46) : 0);
+                if (has_photo && exp_h < P(10) + P(90) + P(6)) exp_h = P(10) + P(90) + P(6);
+                float ch_h = P(46) + (exp ? exp_h : 0);
                 float cx = P(18) + ox;
                 bool hov = hover(cx, y, cw, ch_h);
                 float& ha = g_hov[id];
@@ -862,6 +1360,7 @@ void ui_frame(const vise_draw_api_v1* draw) {
                     if (it.flags & F_MISSABLE) tag(T("! ПРОПУСКАЕМОЕ", "! MISSABLE"), g_th.orange);
                     else if (it.flags & F_PONR) tag(T("ТОЧКА НЕВОЗВРАТА", "POINT OF NO RETURN"), g_th.warn);
                     if (it.flags & F_OPT) tag(T("ПОБОЧНАЯ", "SIDE"), g_th.dim);
+                    if (!(it.flags & F_MISSABLE) && sen(it.s_warn_en, it.s_warn)[0]) tag(T("! ВАЖНО", "! NOTE"), g_th.warn);
                     if (it.ch > 0) {
                         std::string cl = std::string(T("Глава ", "Chapter ")) + std::to_string((int)it.ch);
                         tag(cl.c_str(), g_th.accent);
@@ -918,6 +1417,20 @@ void ui_frame(const vise_draw_api_v1* draw) {
                         } else if (it.tabi == 2) {
                             if (button(cc, kx, ey, P(150), P(30), "Ammu-Nation", false, 14.5f, 1)) request_waypoint_shop(it);
                         }
+                    }
+                    if (has_photo) {
+                        float pw = P(160), ph = P(90);
+                        float pxp = cx + cw - pw - P(14), pyp = y + P(52);
+                        int nw = 0, nh = 0;
+                        uint32_t cv = photo_canvas_ex(draw, id, &nw, &nh);
+                        rect(g, pxp - P(2), pyp - P(2), pw + P(4), ph + P(4), g_th.panel2, 0.9f, P(7));
+                        if (cv && nw > 0 && nh > 0) {
+                            // вписать в рамку 160×90 без искажения пропорций, по центру
+                            float k = std::min(pw / (float)nw, ph / (float)nh);
+                            float dw = (float)nw * k, dh = (float)nh * k;
+                            draw->draw_canvas(draw->ctx, cv, pxp + (pw - dw) * 0.5f, pyp + (ph - dh) * 0.5f, dw, dh, 1.f, 1.f, 1.f, 1.f);
+                        }
+                        outline(g, pxp - P(2), pyp - P(2), pw + P(4), ph + P(4), g_th.border, 0.8f, P(7), P(1.0f));
                     }
                 }
                 y += ch_h + P(7);

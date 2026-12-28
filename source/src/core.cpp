@@ -25,7 +25,7 @@ std::vector<uint8_t> g_done;
 std::vector<uint8_t> g_sub;
 std::vector<int> g_marks;
 int g_done_total = 0;
-int g_tab_done[10] = {};
+int g_tab_done[TABS_N + 1] = {};
 UiState g_ui;
 std::deque<Toast> g_tq;
 Toast g_tcur;
@@ -104,8 +104,8 @@ void push_toast(int kind, const std::string& title, std::vector<std::string> lin
 int tab_first(int t) { return CD_TABS[t - 1].first_id; }
 int tab_count(int t) { return CD_TABS[t - 1].count; }
 
-static const char* TAB_EN[11] = {"Missions", "Weapons", "Vehicles", "Animals", "Collections",
-                                 "Robberies", "Gyms", "Activities", "Clothing", "Map", "Settings"};
+static const char* TAB_EN[12] = {"Missions", "Weapons", "Vehicles", "Animals", "Collections",
+                                 "Robberies", "Gyms", "Challenges", "Activities", "Clothing", "Map", "Settings"};
 
 std::string tab_title(int t) {
     if (t == MAP_TAB) return T("Карта", "Map");
@@ -162,7 +162,7 @@ static const GroupEn GROUP_EN[] = {
     {"r_gang", "Gang operations"}, {"r_stick", "Stick Ups"},
     // gyms
     {"gym", "Gyms"},
-    // activities
+    // challenges (вкладка «Испытания») и activities (вкладка «Активности»)
     {"ch_combat", "Challenge · Combat"}, {"ch_criminal", "Challenge · Criminal"}, {"ch_exploration", "Challenge · Exploration"},
     {"ch_fitness", "Challenge · Fitness"}, {"ch_shopping", "Challenge · Shopping"}, {"ch_sports", "Challenge · Sports"},
     {"ch_survival", "Challenge · Survival"}, {"ch_vehicle", "Challenge · Vehicle"},
@@ -294,7 +294,7 @@ std::vector<std::string> wrap_text(const std::string& s, int width, int max_line
 // ---------------------------------------------------------------------------
 // состояние / файлы
 // ---------------------------------------------------------------------------
-static bool g_dirty_tab[10] = {};
+static bool g_dirty_tab[TABS_N + 1] = {};
 static bool g_subs_dirty = false;
 static bool g_loaded = false;
 static bool g_blob_dirty = false;   // объявляю тут (используется set_done)
@@ -358,12 +358,25 @@ void core_load_state() {
         std::string line;
         std::vector<int> ids;
         std::string section;
+        // v1 (до 2.2.0): 8 — Испытания+Активности, 9 — Одежда, 10 — Карта, 11 — Настройки.
+        // v2 (2.2.0):    8 — Испытания, 9 — Активности, 10 — Одежда, 11 — Карта, 12 — Настройки.
+        bool legacy = false;
+        if (std::getline(f, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            legacy = (line != "v2");
+        }
         while (std::getline(f, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
             size_t eq = line.find('=');
             if (eq == std::string::npos) continue;
             std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-            if (k == "tab") g_ui.tab = std::max(1, std::min(SETTINGS_TAB, atoi(v.c_str())));
+            if (k == "tab") {
+                int tv = atoi(v.c_str());
+                if (legacy) {
+                    if (tv == 9) tv = 10; else if (tv == 10) tv = 11; else if (tv == 11) tv = 12;
+                }
+                g_ui.tab = std::max(1, std::min(SETTINGS_TAB, tv));
+            }
             else if (k == "f_miss") g_ui.f_miss = atoi(v.c_str()) != 0;
             else if (k == "f_ponr") g_ui.f_ponr = atoi(v.c_str()) != 0;
             else if (k == "f_hide") g_ui.f_hide = atoi(v.c_str()) != 0;
@@ -398,6 +411,10 @@ void core_load_state() {
                 }
             } else if (k.rfind("grp.", 0) == 0) {
                 int tb = atoi(k.substr(4).c_str());
+                if (legacy) {
+                    if (tb == 9) tb = 10;                                      // одежда 9 → 10
+                    else if (tb == 8 && v.rfind("t_", 0) == 0) tb = 9;          // активности → 9
+                }
                 if (tb >= 1 && tb <= TABS_N) g_ui.grp[tb] = v;
             } else if (k == "n_master") {
                 g_ui.notif_master = v != "0" && v != "false";
@@ -426,7 +443,7 @@ static void persist_state_file() {
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) return;
-        f << "v1\n";
+        f << "v2\n";
         f << "tab=" << g_ui.tab << "\n";
         f << "f_miss=" << (g_ui.f_miss ? 1 : 0) << "\n";
         f << "f_ponr=" << (g_ui.f_ponr ? 1 : 0) << "\n";
@@ -740,13 +757,25 @@ void set_sub(int id, int si, bool v) {
 static bool item_matches(const CDItem& it, const std::string& qfold, bool is_map) {
     if (it.flags & 0x80) return false;
     int id = it.id;
+    if (is_map) {
+        // у карты свои фильтры (вкладки-переключатели и «скрыть найденное»), флаги списка не применяем
+        if (it.x == 0 && it.y == 0) return false;
+        if (it.tabi >= 1 && it.tabi <= MAP_FILTER_TABS && !((g_map_tabs_on >> it.tabi) & 1u)) return false;
+        if (g_map_hide_done && g_done[id]) return false;
+        if (!qfold.empty()) {
+            bool hit = fold_str(sstr(it.s_name)).find(qfold) != std::string::npos
+                    || fold_str(sstr(it.s_ru)).find(qfold) != std::string::npos
+                    || fold_str(sstr(it.s_info)).find(qfold) != std::string::npos
+                    || fold_str(sstr(it.s_desc)).find(qfold) != std::string::npos;
+            if (!hit) return false;
+        }
+        return true;
+    }
     if (g_ui.f_hide && g_done[id]) return false;
     if (g_ui.f_hide_undone && !g_done[id]) return false;
     if (g_ui.f_miss && !(it.flags & F_MISSABLE)) return false;
     if (g_ui.f_ponr && !(it.flags & F_PONR)) return false;
-    if (is_map) {
-        if (it.x == 0 && it.y == 0) return false;
-    } else {
+    {
         const std::string& g = g_ui.grp[g_ui.tab];
         if (!g.empty()) {
             if (g == "side") { if (!(it.flags & F_OPT)) return false; }
@@ -818,6 +847,7 @@ void switch_tab(int t) {
     g_ui.tab = t;
     g_ui.scroll = 0;
     g_ui.vis_dirty = true;
+    if (t != MAP_TAB) map_unload();     // 2.2.0: освобождаем canvas'ы подложки карты
     rebuild_vis();
     log_line("tab -> " + tab_title(t));
     sfx("tab");
@@ -833,6 +863,7 @@ void toggle_menu() {
     } else {
         log_line("menu closed (F3)");
         g_ui.search_mode = false;
+        map_unload();
         sfx("close");
     }
 }
@@ -925,6 +956,24 @@ namespace story {
     std::unordered_set<int> warned;
 };
 
+// Нормализация названия миссии для матчинга с сюжетными узлами:
+// нижний регистр, без скобочных уточнений "(...)", только буквы/цифры/пробелы.
+static std::string norm_title(const char* s) {
+    std::string out, base;
+    bool in_par = false;
+    for (const char* p = s; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '(') { in_par = true; continue; }
+        if (c == ')') { in_par = false; continue; }
+        if (in_par) continue;
+        if (c >= 'A' && c <= 'Z') out.push_back((char)(c - 'A' + 'a'));
+        else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) out.push_back((char)c);
+        else if (out.size() && out.back() != ' ') out.push_back(' ');
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
 static void init_story() {
     if (story::ready || story::tried) return;
     story::tried = true;
@@ -935,9 +984,8 @@ static void init_story() {
         const auto& m = arr[i];
         story::hash_idx[m.node] = i;
         if (m.title && m.title[0]) {
-            std::string t = m.title;
-            for (auto& c : t) c = (char)tolower((unsigned char)c);
-            if (!story::by_title.count(t)) story::by_title[t] = i;
+            std::string t = norm_title(m.title);
+            if (!t.empty() && !story::by_title.count(t)) story::by_title[t] = i;
         }
         n++;
     }
@@ -945,8 +993,7 @@ static void init_story() {
     int tb = 1, cnt = tab_count(1), fst = tab_first(1);
     for (int id = fst; id < fst + cnt; id++) {
         const CDItem& it = item(id);
-        std::string t = sstr(it.s_name);
-        for (auto& c : t) c = (char)tolower((unsigned char)c);
+        std::string t = norm_title(sstr(it.s_name));
         auto f = story::by_title.find(t);
         if (f != story::by_title.end()) {
             story::item_by_idx[f->second] = id;
@@ -1205,9 +1252,9 @@ static void mission_warn_step(double dt) {
         const CDItem& it = item(id);
         if (g_done[id] || (it.x == 0 && it.y == 0)) continue;
         float dx = it.x - g_px, dy = it.y - g_py;
-        if (dx * dx + dy * dy <= 70.0f * 70.0f) {
+        if (dx * dx + dy * dy <= 120.0f * 120.0f) {
             auto cd = mw_cd.find(id);
-            if (cd == mw_cd.end() || now - cd->second > 300.0) {
+            if (cd == mw_cd.end() || now - cd->second > 240.0) {
                 mw_cd[id] = now;
                 mission_warning(it);
             }
@@ -1704,7 +1751,8 @@ static void disc_scan_step(double dt) {
 }
 
 // ---------------------------------------------------------------------------
-// синк с сейвом: %LOCALAPPDATA%\VISE\custom_menu_cmd.json (SYNC1|a=…|v=…|c=…|m=…)
+// синк с сейвом: %LOCALAPPDATA%\VISE\custom_menu_cmd.json (SYNC1|a=…|v=…|c=…|m=…|h=…)
+// h= — пройденные челленджи (сейв-блок Challenges 3000010d; id вкладки «Испытания» 3022..3101)
 // ---------------------------------------------------------------------------
 static double sync_timer = 0.0;
 static std::string sync_seen;
@@ -1727,9 +1775,9 @@ static bool sync_read_payload(std::string& raw) {
     return raw.size() > 6 && raw.compare(0, 6, "SYNC1|") == 0;
 }
 
-struct SyncResult { int na = 0, nv = 0, nc = 0, nm = 0, ra = 0, rv = 0; };
+struct SyncResult { int na = 0, nv = 0, nc = 0, nm = 0, nh = 0, ra = 0, rv = 0; };
 
-// Разбирает SYNC1 и отмечает всё перечисленное (a/v/c/m). recon=true — дополнительно снимает
+// Разбирает SYNC1 и отмечает всё перечисленное (a/v/c/m/h). recon=true — дополнительно снимает
 // лишние отметки животных/транспорта, которых НЕТ в списках сейва (v_standout не трогаем).
 static SyncResult sync_apply(const std::string& raw, bool recon) {
     SyncResult res;
@@ -1755,7 +1803,8 @@ static SyncResult sync_apply(const std::string& raw, bool recon) {
                 if (!g_done[id]) { set_done(id, true); cnt++; }
             }
         }
-        if (k == 'a') res.na += cnt; else if (k == 'v') res.nv += cnt; else if (k == 'm') res.nm += cnt; else res.nc += cnt;
+        if (k == 'a') res.na += cnt; else if (k == 'v') res.nv += cnt; else if (k == 'm') res.nm += cnt;
+        else if (k == 'h') res.nh += cnt; else res.nc += cnt;
     }
     if (recon) {
         int ta = tab_by_code("animals"), tv = tab_by_code("vehicles");
@@ -1796,12 +1845,13 @@ static void sync_poll_step(double dt) {
                     std::to_string(r.ra) + T(", транспорт ", ", vehicles ") + std::to_string(r.rv)}, 9.0, -1);
     }
     log_line("sync: из сейва получено (+" + std::to_string(r.na) + " животных, +" + std::to_string(r.nv) +
-             " транспорта, +" + std::to_string(r.nc) + " покупок, +" + std::to_string(r.nm) + " миссий), ящик " +
-             std::to_string(raw.size()) + " байт");
-    if (r.na + r.nv + r.nc + r.nm > 0) {
+             " транспорта, +" + std::to_string(r.nc) + " покупок, +" + std::to_string(r.nm) + " миссий, +" +
+             std::to_string(r.nh) + " челленджей), ящик " + std::to_string(raw.size()) + " байт");
+    if (r.na + r.nv + r.nc + r.nm + r.nh > 0) {
         push_toast(2, T("Синхронизация с сейвом", "Sync with save"),
                    {std::string(T("Отмечено: животные +", "Marked: animals +")) + std::to_string(r.na) + T(", транспорт +", ", vehicles +") + std::to_string(r.nv) +
-                    T(", покупки +", ", purchases +") + std::to_string(r.nc) + T(", миссии +", ", missions +") + std::to_string(r.nm)}, 6.0, 9);
+                    T(", покупки +", ", purchases +") + std::to_string(r.nc) + T(", миссии +", ", missions +") + std::to_string(r.nm) +
+                    T(", челленджи +", ", challenges +") + std::to_string(r.nh)}, 6.0, 9);
     }
 }
 
@@ -1819,10 +1869,10 @@ void sync_with_save_manual() {
     }
     sync_seen = raw;
     SyncResult r = sync_apply(raw, true);
-    int added = r.na + r.nv + r.nc + r.nm, removed = r.ra + r.rv;
+    int added = r.na + r.nv + r.nc + r.nm + r.nh, removed = r.ra + r.rv;
     log_line("sync manual: добавлено " + std::to_string(added) + ", снято " + std::to_string(removed) +
              " (животные +" + std::to_string(r.na) + "/-" + std::to_string(r.ra) + ", транспорт +" + std::to_string(r.nv) + "/-" + std::to_string(r.rv) +
-             ", покупки +" + std::to_string(r.nc) + ", миссии +" + std::to_string(r.nm) + ")");
+             ", покупки +" + std::to_string(r.nc) + ", миссии +" + std::to_string(r.nm) + ", челленджи +" + std::to_string(r.nh) + ")");
     push_toast(2, T("Синхронизация с сейвом", "Sync with save"),
                {std::string(T("Отмечено: +", "Marked: +")) + std::to_string(added) +
                 T("  ·  снято лишних: ", "  ·  removed: ") + std::to_string(removed)}, 9.0, 9);

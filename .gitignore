@@ -1,0 +1,6 @@
+# Архив для пользователя (~112 МБ) больше лимита GitHub 100 МБ на файл — он вложен в GitHub Release, а не в git.
+dist/
+
+# Бинарные ассеты (~126 МБ) лежат в архиве Release и собираются генераторами; в git-репозиторий не входят.
+scripts/checklist_photos/
+scripts/checklist_map/
